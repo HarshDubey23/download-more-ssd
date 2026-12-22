@@ -22,7 +22,7 @@ function tell(next) {
   const first = !s, was = s?.phase; s = next; if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
   if (s.note && s.note !== asked) note(asked = s.note); else if (!s.note) asked = ''; draw(); const save = sum(picked(), i => i.save), got = sum(s.items, i => i.got), plus = $('plus'), where = live ? 'This SSD' : 'This made-up laptop'; 
   if (s.phase === 'look') { const so = sum(s.items.filter(can), i => i.save); say(so > 5e7 ? `${gb(so)} found so far` : 'Looking for the SSD you already own', live ? `${s.seen.toLocaleString('en')} files so far${s.now ? `, now ${s.now}` : ''}. Nothing is being changed.` : 'A made-up laptop, to show how it goes.'); plus.textContent = ''; label('Looking', false); only(); }
-  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${time()}The biggest files go first, so you can stop at any time and keep most of it. Your programs stay usable.`); plus.textContent = '+' + gb(got); label('Stop'); only(); }
+  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${time()}The biggest files go first, so most of it comes early. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); label('Stop'); only(); }
   else if (s.phase === 'back') { say('Putting everything back', `${time()}${s.now ? `Now ${s.now}.` : ''}`); plus.textContent = gb(Math.abs(got)); label('Stop'); only(); }
   else {
     const done = sum(s.items, i => i.done), freed = s.phase === 'done' && got > 0; const left = s.busy + s.failed;
