@@ -1,0 +1,75 @@
+// Download More SSD: the window. The page is shown by the browser that comes with Windows, and only this computer can reach it.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Download More SSD")]
+[assembly: AssemblyProduct("Download More SSD")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+static class App {
+  static readonly Engine engine = new Engine(); static string[] only; static string key, host; static int watching, busy, turn; static bool admin; static volatile bool seenOnce; static string note = ""; static Form top;
+
+  [STAThread] static void Main(string[] args) {
+    Func<string, string> opt = n => { int i = Array.IndexOf(args, "--" + n); return i < 0 ? null : i + 1 < args.Length ? args[i + 1] : ""; };
+    using (var me = WindowsIdentity.GetCurrent()) admin = new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator);
+    // Programs live where only an administrator may write. If the answer is no, we do what can be done without.
+    if (!admin && opt("no-admin") == null) try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, string.Join(" ", args.Select(a => "\"" + a + "\"")) + " --no-admin") { Verb = "runas", UseShellExecute = true }); return; } catch (System.ComponentModel.Win32Exception) { }
+    if (Environment.OSVersion.Version.Major < 10 && !File.Exists(Path.Combine(Environment.SystemDirectory, "WofUtil.dll"))) { MessageBox.Show("This needs Windows 10 or 11.", "Download More SSD"); return; }
+    bool first; using (new Mutex(true, "DownloadMoreSSD" + opt("key"), out first)) { if (!first) { MessageBox.Show("It is already open.", "Download More SSD"); return; }
+      var random = new byte[16]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(random); key = opt("key") ?? BitConverter.ToString(random).Replace("-", ""); if (opt("folders") != null) only = opt("folders").Split(';');
+      var door = new TcpListener(IPAddress.Loopback, int.Parse(opt("port") ?? "0")); door.Start(); host = "127.0.0.1:" + ((IPEndPoint)door.LocalEndpoint).Port;
+      Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; Run(() => engine.Look(only)); Go(() => { while (true) { var c = door.AcceptTcpClient(); Go(() => { try { using (c) Answer(c); } catch { } }); } });
+      if (opt("no-window") == null) Show("http://" + host + "/#" + key); Go(Leave);
+      top = new Form { ShowInTaskbar = false, Opacity = 0, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen, Size = new System.Drawing.Size(1, 1) }; var made = top.Handle; Application.Run(); } }
+
+  static void Go(ThreadStart f) { new Thread(f) { IsBackground = true }.Start(); }
+  static bool Run(ThreadStart f) { if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return false; note = ""; Go(() => { try { f(); } catch (Exception e) { note = "Something went wrong: " + e.Message; engine.Phase = "ready"; } finally { busy = 0; turn++; } }); return true; }
+
+  // When the window is closed, finish the file in hand and go.
+  static void Leave() { int gone = 0, waited = 0; while (gone < 8) { Thread.Sleep(500); if (watching > 0) gone = 0; else if (seenOnce || ++waited > 180) gone++; } engine.Stop = true; for (int i = 0; i < 600 && busy != 0; i++) Thread.Sleep(100); Environment.Exit(0); }
+
+  // The browser is started by the desktop, not by us, so that it does not get administrator rights.
+  static void Show(string url) {
+    string exe = null; foreach (var b in new[] { "msedge.exe", "chrome.exe", "brave.exe" }) foreach (var k in new[] { Registry.CurrentUser, Registry.LocalMachine }) if (exe == null) using (var r = k.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + b)) { var p = r == null ? null : r.GetValue("") as string; if (p != null && File.Exists(p.Trim('"'))) exe = p.Trim('"'); }
+    string file = exe ?? url, args = exe == null ? "" : "--app=" + url + " --window-size=1320,860";
+    try { dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); object at = 0, none = null; int hwnd; dynamic desk = shell.Windows().FindWindowSW(ref at, ref none, 8, out hwnd, 1); desk.Document.Application.ShellExecute(file, args, "", "open", 1); } catch { Process.Start(file, args); }
+  }
+
+  static string State() {
+    Item[] list; lock (engine.Items) list = engine.Items.ToArray(); long free = 0, total = 0; var c = Path.GetPathRoot(Environment.SystemDirectory); try { var d = new DriveInfo(c); free = d.AvailableFreeSpace; total = d.TotalSize; } catch { }
+    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(new { phase = engine.Phase, now = engine.Now, seen = engine.Seen, turn, failed = engine.Failed, busy = engine.Busy, note, admin, drive = c.Substring(0, 2), free, total, secs = Math.Round(((engine.Phase == "done" ? engine.Ended : DateTime.UtcNow) - engine.Began).TotalSeconds, 1),
+      items = list.Select(i => new { id = i.Id, name = i.Name, kind = i.Kind, size = i.Size, save = i.Save, got = i.Got, worked = i.Worked, done = i.Done, kept = i.Kept, state = i.State, why = i.Why, at = i.Roots[0] }).ToArray() });
+  }
+
+  static void Answer(TcpClient c) {
+    c.ReceiveTimeout = 5000; c.SendTimeout = 5000; c.NoDelay = true; var s = c.GetStream(); var raw = new List<byte>(); int b; while (raw.Count < 16384 && (b = s.ReadByte()) >= 0) { raw.Add((byte)b); int n = raw.Count; if (n > 3 && raw[n - 1] == 10 && raw[n - 2] == 13 && raw[n - 3] == 10) break; }
+    var lines = Encoding.ASCII.GetString(raw.ToArray()).Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries); if (lines.Length == 0) return; var what = lines[0].Split(' '); if (what.Length < 2) return;
+    var head = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var l in lines.Skip(1)) { int i = l.IndexOf(':'); if (i > 0) head[l.Substring(0, i)] = l.Substring(i + 1).Trim(); } Func<string, string> h = n => { string v; return head.TryGetValue(n, out v) ? v : ""; };
+    int length, got = 0, m; int.TryParse(h("Content-Length"), out length); var body = new byte[Math.Max(0, Math.Min(length, 65536))]; while (got < body.Length && (m = s.Read(body, got, body.Length - got)) > 0) got += m;
+    if (h("Host") != host) { Send(s, "403 Forbidden", "text/plain", "no"); return; }
+    if (what[0] == "GET" && what[1] == "/") { using (var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("page")) using (var t = new StreamReader(r, Encoding.UTF8)) Send(s, "200 OK", "text/html; charset=utf-8", t.ReadToEnd()); return; }
+    // Everything else needs the key, in a header that another website cannot send.
+    if (h("X-Key") != key || (h("Origin") != "" && h("Origin") != "http://" + host)) { Send(s, "403 Forbidden", "text/plain", "no"); return; }
+    if (what[0] == "GET" && what[1] == "/live") { Interlocked.Increment(ref watching); seenOnce = true; try { Write(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"); string last = null; for (int quiet = 0; ; quiet++) { var now = State(); if (now != last || quiet >= 10) { Write(s, now + "\n"); last = now; quiet = 0; } Thread.Sleep(120); } } finally { Interlocked.Decrement(ref watching); } }
+    if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
+    var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
+    switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false)); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(() => engine.Look(only)); break; case "stop": engine.Stop = true; break;
+      case "add": ok = Run(() => { string p = null; top.Invoke((Action)(() => { top.Show(); top.Activate(); using (var d = new FolderBrowserDialog { Description = "Pick a folder with programs, games or projects", ShowNewFolderButton = false }) if (d.ShowDialog(top) == DialogResult.OK) p = d.SelectedPath; top.Hide(); })); if (p != null) note = engine.AddFolder(p) ?? ""; }); break; default: ok = false; break; }
+    Send(s, ok ? "200 OK" : "409 Conflict", "text/plain", ok ? "ok" : "busy");
+  }
+  static void Send(Stream s, string code, string type, string text) { var b = Encoding.UTF8.GetBytes(text); Write(s, "HTTP/1.1 " + code + "\r\nContent-Type: " + type + "\r\nContent-Length: " + b.Length + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"); s.Write(b, 0, b.Length); s.Flush(); }
+  static void Write(Stream s, string t) { var b = Encoding.UTF8.GetBytes(t); s.Write(b, 0, b.Length); s.Flush(); }
+}

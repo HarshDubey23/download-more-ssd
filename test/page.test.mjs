@@ -1,0 +1,46 @@
+// The page, clicked through in Edge: as the website (made-up laptop) and with the real program behind it, on a throwaway folder.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const page0 = pathToFileURL(join(import.meta.dirname, '../index.html')).href, exe = join(import.meta.dirname, '../DownloadMoreSSD.exe'); let edge;
+before(async () => edge = await chromium.launch({ channel: 'msedge' })); after(() => edge.close());
+const open = async (url, { w = 1280, h = 800, on = edge, ...more } = {}) => { const page = await (await on.newContext({ viewport: { width: w, height: h }, ...more })).newPage(); page.bad = []; page.asked = []; page.on('console', m => m.type() === 'error' && page.bad.push(m.text())); page.on('pageerror', e => page.bad.push(e.message)); page.on('request', r => page.asked.push(r.url())); await page.goto(url); await phase(page, 'ready'); return page; };
+const phase = (page, p) => page.waitForFunction(p => globalThis.more?.state()?.phase === p, p, { timeout: 30000 }), say = page => page.textContent('#say').then(t => t.replace(/\u00a0/g, ' ')), go = page => page.textContent('#go').then(t => t.trim().replace(/\u00a0/g, ' '));
+
+test('the website: the promised number is the number you get, and it can be put back', async () => {
+  const page = await open(page0), want = (await go(page)).replace('Download ', ''); assert.match(want, /^\d+\.\d GB$/); await page.click('#go'); await phase(page, 'work'); assert.equal(await go(page), 'Stop'); await phase(page, 'done');
+  assert.equal(await say(page), `You just downloaded ${want} of SSD`); assert.match(await page.textContent('#sub'), /Files deleted: 0/); await page.click('#back'); await page.waitForFunction(() => more.state().phase === 'done' && more.state().items.every(i => !i.done), null, { timeout: 30000 }); assert.equal(await say(page), 'Everything is back as it was'); assert.equal(await go(page), 'Download ' + want);
+  assert.deepEqual(page.bad, []); assert.ok(page.asked.every(u => /^(file|data|blob):/.test(u)), page.asked.find(u => !/^(file|data|blob):/.test(u))); await page.context().close();
+});
+
+test('the list: works with the keyboard, and what is unticked is left alone', async () => {
+  const page = await open(page0), was = parseFloat((await go(page)).slice(9)); await page.focus('#choose'); await page.keyboard.press('Enter'); await page.waitForSelector('#pick[open]'); await page.focus('#list input'); await page.keyboard.press('Space'); await page.keyboard.press('Escape'); await page.waitForSelector('#pick', { state: 'hidden' }); assert.equal(await page.evaluate(() => document.activeElement.id), 'choose');
+  assert.ok(parseFloat((await go(page)).slice(9)) < was - 5); await page.click('#go'); await phase(page, 'done'); const s = await page.evaluate(() => more.state().items.filter(i => more.off.has(i.id)).map(i => i.done)); assert.deepEqual(s, [0]); await page.context().close();
+});
+
+test('it fits: small windows, phones, big screens, less motion', async () => {
+  await Promise.all([[360, 640], [390, 844], [768, 1024], [1024, 600], [1920, 1080]].map(async ([w, h]) => { const page = await open(page0, { w, h, reducedMotion: w === 768 ? 'reduce' : 'no-preference' }), r = await page.evaluate(() => { const b = document.getElementById('go').getBoundingClientRect(), t = document.querySelector('h1').getBoundingClientRect(), c = document.getElementById('board').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, right: b.right, bottom: b.bottom, title: t.right, board: c.height }; }); assert.ok(r.wide <= w && r.right <= w && r.bottom <= h && r.title <= w + 1 && r.board > 150, `${w}x${h} ${JSON.stringify(r)}`); assert.deepEqual(page.bad, []); await page.context().close(); }));
+});
+
+test('a computer that cannot draw 3D can still do everything', async () => {
+  const plain = await chromium.launch({ channel: 'msedge', args: ['--disable-3d-apis'] }); try { const page = await open(page0, { on: plain }); assert.equal(await page.isVisible('#board'), false); await page.click('#go'); await phase(page, 'done'); assert.match(await say(page), /You just downloaded/); await page.click('#save'); await page.waitForSelector('#note:not([hidden])'); } finally { await plain.close(); }
+});
+
+test('the real program: squeezes, saves a picture without names, puts back, and says so when it is closed', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'more-ssd-page-')), key = 'k'.repeat(24), names = ['Alpha & "Co', "it's <b>".replace(/[<>"]/g, '_'), 'नमस्ते'].map(n => n.replace(/"/g, "'")), sums = () => readdirSync(root).flatMap(d => readdirSync(join(root, d)).map(f => [d, f, statSync(join(root, d, f)).mtimeMs, createHash('sha256').update(readFileSync(join(root, d, f))).digest('hex')].join()));
+  names.forEach((n, i) => { mkdirSync(join(root, n)); for (let k = 0; k < 6; k++) { const f = join(root, n, k + '.dll'); writeFileSync(f, readFileSync(process.execPath).subarray(k * 9e6, k * 9e6 + 8e6 - i * 2e6)); utimesSync(f, 1.7e9, 1.7e9); } }); const first = sums(), port = 47000 + process.pid % 900, app = spawn(exe, ['--no-admin', '--no-window', '--port', port, '--key', key, '--folders', root]);
+  try {
+    await new Promise(r => setTimeout(r, 900)); const page = await open(`http://127.0.0.1:${port}/#${key}`, { acceptDownloads: true }); assert.deepEqual((await page.evaluate(() => more.state().items.map(i => i.name))).sort(), [...names].sort()); await page.click('#choose'); await page.click('#list li:last-child label'); await page.click('#shut'); const off = await page.evaluate(() => [...more.off]);
+    await page.click('#go'); await phase(page, 'done'); const s = await page.evaluate(() => more.state().items); assert.ok(s.filter(i => !off.includes(i.id)).every(i => i.done > 4e6)); assert.equal(s.find(i => off.includes(i.id)).done, 0); assert.match(await say(page), /^You just downloaded \d+(\.\d)? (GB|MB) of SSD$/); assert.deepEqual(sums(), first);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#go')]), png = readFileSync(await file.path()); assert.equal(file.suggestedFilename(), 'download-more-ssd.png'); assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]); if (process.env.KEEP) writeFileSync(process.env.KEEP, png);
+    await page.click('#back'); await page.waitForFunction(() => more.state().phase === 'done' && more.state().items.every(i => !i.done), null, { timeout: 30000 }); assert.deepEqual(sums(), first); assert.deepEqual(page.bad, []); assert.ok(page.asked.every(u => u.startsWith(`http://127.0.0.1:${port}/`) || /^(data|blob):/.test(u)));
+    app.kill(); await page.waitForFunction(() => /has closed/.test(document.getElementById('say').textContent), null, { timeout: 15000 }); assert.equal(await page.isDisabled('#go'), true);
+  } finally { app.kill(); await new Promise(r => setTimeout(r, 300)); rmSync(root, { recursive: true, force: true }); }
+});

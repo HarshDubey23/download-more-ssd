@@ -1,0 +1,16 @@
+{
+  "name": "download-more-ssd",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs && .\\build.cmd",
+    "test": "node --test --test-concurrency=2 test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/anybody": "^5.2.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.64.1",
+    "three": "^0.188.0"
+  }
+}

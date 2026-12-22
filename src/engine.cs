@@ -1,0 +1,167 @@
+// Download More SSD: the part that works on the disk.
+// Windows can keep a program squeezed and unpack it in memory while it is being read (WofUtil.dll, the same thing
+// `compact /exe` uses). This finds programs, estimates what that would free, and asks Windows to do it, file by file.
+// Nothing here deletes, moves or renames a file, and nothing here goes on the internet.
+// Written for the C# compiler that is already inside Windows: run build.cmd.
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32;
+
+static class Win {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sec, uint how, uint flags, IntPtr template);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern uint GetCompressedFileSizeW(string name, out uint high);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern unsafe bool DeviceIoControl(IntPtr h, uint code, IntPtr a, int al, IntPtr b, int bl, out int got, NativeOverlapped* o);
+  [DllImport("kernel32.dll")] static extern bool CancelIo(IntPtr h);
+  [DllImport("kernel32.dll")] static extern unsafe bool GetOverlappedResult(IntPtr h, NativeOverlapped* o, out int got, bool wait);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern unsafe bool GetFileInformationByHandleEx(IntPtr h, int what, byte* to, int length);
+  [DllImport("WofUtil.dll")] static extern int WofSetFileDataLocation(IntPtr h, uint provider, ref Wof how, uint length);
+  [DllImport("ntdll.dll")] static extern int RtlGetCompressionWorkSpaceSize(ushort format, out uint work, out uint fragment);
+  [DllImport("ntdll.dll")] static extern unsafe int RtlCompressBuffer(ushort format, byte* from, int length, byte[] to, int room, int chunk, out int size, byte[] work);
+  [StructLayout(LayoutKind.Sequential)] struct Wof { public uint Algorithm, Flags; }
+  const uint Look = 0x80, Backup = 0x02000000; static readonly IntPtr None = (IntPtr)(-1);
+  static string Long(string p) { return p.StartsWith(@"\\") ? p : @"\\?\" + p; }
+  static IntPtr Open(string p) { return CreateFileW(Long(p), Look, 7, IntPtr.Zero, 3, Backup, IntPtr.Zero); }
+
+  public static long OnDisk(string p) { uint high, low = GetCompressedFileSizeW(Long(p), out high); if (low == 0xFFFFFFFF && Marshal.GetLastWin32Error() != 0) return -1; return Round(((long)high << 32) + low); }
+  public static long Round(long n) { return (n + 4095) / 4096 * 4096; }
+
+  // Two questions before a file is touched, asked the way virus scanners and backup programs ask (an "oplock"), without opening it for reading.
+  // 1. Is somebody writing to it through memory? Then hands off: what they write next could be lost.
+  // 2. Does anybody have it open? Then only go on if nobody can write to it. A running program is fine, a file being written is not.
+  static unsafe IntPtr Hold(string p) {
+    var h = CreateFileW(Long(p), Look, 7, IntPtr.Zero, 3, Backup | 0x40000000, IntPtr.Zero); if (h == None) return None; bool unwritten, unopened;
+    try { var ask = stackalloc uint[3]; ask[0] = 12u << 16 | 1; ask[1] = 1; ask[2] = 1; var told = stackalloc uint[6]; unwritten = Granted(h, 0x90240, (IntPtr)ask, 12, (IntPtr)told, 24); unopened = Granted(h, 0x9005C, IntPtr.Zero, 0, IntPtr.Zero, 0); } finally { CloseHandle(h); }
+    return !unwritten ? None : unopened ? Open(p) : CreateFileW(Long(p), 1, 5, IntPtr.Zero, 3, Backup, IntPtr.Zero);
+  }
+  static unsafe bool Granted(IntPtr h, uint what, IntPtr ask, int al, IntPtr told, int tl) { var o = new NativeOverlapped(); int n; if (DeviceIoControl(h, what, ask, al, told, tl, out n, &o) || Marshal.GetLastWin32Error() != 997) return false; CancelIo(h); GetOverlappedResult(h, &o, out n, true); return true; }
+
+  // XPRESS with 8 KB pieces. LZX is smaller still, but reads from it were less than half as fast.
+  public const int NoGain = unchecked((int)0x80070158);
+  public static int Squeeze(string p) { var h = Hold(p); if (h == None) return 32; try { var how = new Wof { Algorithm = 2 }; return WofSetFileDataLocation(h, 2, ref how, 8); } finally { CloseHandle(h); } }
+  public static unsafe bool PutBack(string p) { var h = Hold(p); if (h == None) return false; try { int got; return DeviceIoControl(h, 0x90314, IntPtr.Zero, 0, IntPtr.Zero, 0, out got, null); } finally { CloseHandle(h); } }
+
+  // Reads a folder's list, sizes and all, without opening the files in it. Opening each one wakes the virus scanner: 40 times slower.
+  public struct Entry { public string Name; public long Written, Size, Takes, Id; public uint Attr; }
+  public static unsafe List<Entry> List(string d) {
+    var list = new List<Entry>(); var h = CreateFileW(Long(d), 1, 7, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h == None) return list; var room = new byte[65536];
+    try { fixed (byte* b = room) while (GetFileInformationByHandleEx(h, 10, b, room.Length)) for (byte* e = b; ; e += *(uint*)e) { var n = new string((char*)(e + 104), 0, *(int*)(e + 60) / 2); if (n != "." && n != "..") list.Add(new Entry { Name = n, Written = *(long*)(e + 24), Size = *(long*)(e + 40), Takes = *(long*)(e + 48), Attr = *(uint*)(e + 56), Id = *(long*)(e + 96) }); if (*(uint*)e == 0) break; } } finally { CloseHandle(h); } return list;
+  }
+
+  // How big would these bytes be? The same method, the same 8 KB pieces, in memory only.
+  [ThreadStatic] static byte[] work;
+  public static unsafe int Try(byte[] b, int length) {
+    const ushort Huff = 4; if (work == null) { uint w, f; RtlGetCompressionWorkSpaceSize(Huff, out w, out f); work = new byte[w]; }
+    var to = new byte[16384]; int sum = 0; fixed (byte* at = b) for (int i = 0; i < length; i += 8192) { int n = Math.Min(8192, length - i), size; sum += RtlCompressBuffer(Huff, at + i, n, to, to.Length, 4096, out size, work) == 0 ? Math.Min(n, size) : n; } return sum;
+  }
+}
+
+class Item {
+  public int Id; public string Name, Kind, Why = ""; public List<string> Roots = new List<string>(); public List<KeyValuePair<string, long>> Files = new List<KeyValuePair<string, long>>();
+  public long Size, Save, Got, Worked, Done, Kept; public string State = "";   // Size and Save: what can still be squeezed. Kept: what the finished files take now. Done: room already freed.
+  public bool Streams; // lets the graphics card read the disk directly, as some new games do
+}
+
+class Engine {
+  // Already small, or written to all the time, or needed before Windows is up.
+  static readonly HashSet<string> Leave = new HashSet<string>((".7z .aac .ace .apk .appx .arc .arj .asar.unpacked .avi .avif .br .bz2 .cab .conda .crate .db .db3 .dbf .edb .epub .flac .gguf .gif .gz .heic .ibd .img .iso .jar .jpeg .jpg .jxl .kdbx .ldb .ldf .log .lz4 .lzma .m4a .m4v .mdf .mkv .mov .mp3 .mp4 .mpeg .mpg .msi .msix .msu .ndf .nupkg .ogg .opus .ost .pack .pak.zst .pcap .pdf .png .pst .qcow2 .rar .safetensors .sqlite .sqlite3 .swm .sys .tbz2 .tgz .tif .tiff .txz .usm .vdi .vhd .vhdx .vmdk .vscdb .wal .webm .webp .whl .wim .wma .wmv .woff .woff2 .xz .zip .zst").Split(' '), StringComparer.OrdinalIgnoreCase);
+  static readonly HashSet<string> NeverIn = new HashSet<string>(("User Data|Cache|Caches|Code Cache|GPUCache|CachedData|Crashpad|Temp|tmp|Logs|log|WindowsApps|ModifiableWindowsApps|WindowsPowerShell|Riot Vanguard|EasyAntiCheat|EasyAntiCheat_EOS|BattlEye|$RECYCLE.BIN|System Volume Information").Split('|'), StringComparer.OrdinalIgnoreCase);
+  static readonly Regex Guard = new Regex(@"^(Windows Defender|Microsoft Defender|Windows Security|Windows NT|Windows Mail|Windows Photo|Windows Portable|Windows Sidebar|Avast|AVG|Avira|Bitdefender|ESET|Kaspersky|McAfee|Norton|Symantec|Sophos|CrowdStrike|SentinelOne|Malwarebytes|Trend Micro)", RegexOptions.IgnoreCase);
+
+  public readonly List<Item> Items = new List<Item>(); public string Phase = "look", Now = ""; public long Seen, Failed, Busy; public volatile bool Stop; public DateTime Began, Ended;
+  readonly HashSet<string> roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase); readonly ConcurrentDictionary<ulong, byte> twins = new ConcurrentDictionary<ulong, byte>(); int ids;
+  static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Roam = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+
+  static IEnumerable<string> In(string d) { try { return Directory.GetDirectories(d).Where(x => (File.GetAttributes(x) & FileAttributes.ReparsePoint) == 0); } catch { return new string[0]; } }
+
+  // Windows itself, whole drives and the folders with a person's own things in them are refused, also when picked by hand.
+  public static string Refuse(string p) {
+    try { p = Path.GetFullPath(p).TrimEnd('\\'); } catch { return "That is not a folder."; }
+    if (!Directory.Exists(p)) return "That is not a folder."; if (p.Length <= 3 || p.StartsWith(@"\\")) return "Pick a folder, not a whole drive.";
+    if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) return "That folder is only a link to another place.";
+    var win = Environment.GetFolderPath(Environment.SpecialFolder.Windows); if (Inside(p, win) || Inside(win, p)) return "Windows' own folder is left alone.";
+    if (Inside(Home, p) || Inside(Local, p) || Inside(Roam, p) || Data.Equals(p, StringComparison.OrdinalIgnoreCase)) return "That holds much more than programs. Pick a folder inside it.";
+    try { if (new DriveInfo(p.Substring(0, 1)).DriveFormat != "NTFS") return "Only drives with the NTFS format can do this."; } catch { return "That drive cannot be read."; } return null;
+  }
+  static string Ext(string n) { int i = n.LastIndexOf('.'); return i < 0 ? "" : n.Substring(i); }
+  static bool Inside(string p, string of) { return (p + "\\").StartsWith(of.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
+
+  void Add(string path, string kind, string name = null) {
+    if (string.IsNullOrEmpty(path)) return; path = path.Replace('/', '\\').TrimEnd('\\'); if (Refuse(path) != null) return; var leaf = Path.GetFileName(path); if (NeverIn.Contains(leaf) || Guard.IsMatch(leaf)) return;
+    lock (Items) { if (!roots.Add(path)) return; var it = new Item { Id = ++ids, Name = name ?? leaf, Kind = kind }; it.Roots.Add(path); Items.Add(it); }
+  }
+
+  void Find() {
+    foreach (var lib in SteamLibraries()) foreach (var g in In(Path.Combine(lib, @"steamapps\common"))) Add(g, "game");
+    try { foreach (var f in Directory.GetFiles(Path.Combine(Data, @"Epic\EpicGamesLauncher\Data\Manifests"), "*.item")) { var m = Regex.Match(File.ReadAllText(f), "\"InstallLocation\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)+)\""); if (m.Success) Add(Regex.Unescape(m.Groups[1].Value), "game"); } } catch { }
+    foreach (var d in DriveInfo.GetDrives().Where(x => x.DriveType == DriveType.Fixed && x.IsReady)) foreach (var shelf in new[] { "Riot Games", "Epic Games", "GOG Games", "EA Games", "Games" }) foreach (var g in In(d.Name + shelf)) Add(g, "game");
+    foreach (var p in new[] { Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }) {
+      if (string.IsNullOrEmpty(p)) continue; foreach (var shelf in new[] { "Epic Games", "EA Games", "Origin Games", "GOG Galaxy\\Games", "Ubisoft\\Ubisoft Game Launcher\\games", "Rockstar Games" }) foreach (var g in In(Path.Combine(p, shelf))) Add(g, "game"); foreach (var a in In(p)) Add(a, "app"); }
+    foreach (var a in In(Path.Combine(Local, "Programs"))) Add(a, "app");
+    foreach (var a in In(Local)) if (HasProgram(a)) Add(a, "app"); foreach (var a in In(Roam)) if (HasProgram(a)) Add(a, "app");
+    foreach (var t in "anaconda3 miniconda3 miniforge3 mambaforge .rustup .cargo\\bin .cargo\\registry\\src .gradle .nuget\\packages .vscode\\extensions .cursor\\extensions .windsurf\\extensions .pyenv .conda go\\pkg\\mod scoop\\apps flutter".Split(' ')) Add(Path.Combine(Home, t), "tool", Tidy(t));
+    foreach (var t in new[] { @"Android\Sdk", "ms-playwright", "pnpm", "uv", "Yarn" }) Add(Path.Combine(Local, t), "tool", t == @"Android\Sdk" ? "Android SDK" : t); foreach (var t in new[] { "npm", "Python", "nvm", "uv" }) Add(Path.Combine(Roam, t), "tool"); Add(Path.Combine(Data, "chocolatey"), "tool");
+  }
+  static string Tidy(string t) { switch (t) { case ".vscode\\extensions": return "VS Code extensions"; case ".cursor\\extensions": return "Cursor extensions"; case ".windsurf\\extensions": return "Windsurf extensions"; case ".rustup": return "Rust"; case ".cargo\\bin": return "Cargo programs"; case ".cargo\\registry\\src": return "Cargo sources"; case ".nuget\\packages": return "NuGet packages"; case "go\\pkg\\mod": return "Go modules"; case "scoop\\apps": return "Scoop apps"; default: return t.TrimStart('.'); } }
+  static bool HasProgram(string d) { var n = Path.GetFileName(d); if (NeverIn.Contains(n) || n == "Programs" || n == "Packages" || n == "Microsoft" || n == "Google" || n == "Temp") return false; try { return Directory.EnumerateFiles(d, "*.exe").Any() || In(d).Take(40).Any(x => { try { return Directory.EnumerateFiles(x, "*.exe").Any(); } catch { return false; } }); } catch { return false; } }
+  static IEnumerable<string> SteamLibraries() {
+    var list = new List<string>(); try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) { var s = k == null ? null : k.GetValue("SteamPath") as string; if (s != null) { list.Add(s); foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(s, @"steamapps\libraryfolders.vdf")), "\"path\"\\s*\"([^\"]+)\"")) list.Add(m.Groups[1].Value.Replace(@"\\", @"\")); } } } catch { }
+    return list.Select(x => x.Replace('/', '\\').TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase);
+  }
+
+  static int Hands { get { return Math.Max(2, Math.Min(8, Environment.ProcessorCount / 2)); } }
+  static void Share<T>(IEnumerable<T> list, Action<T> work) { var q = new ConcurrentQueue<T>(list); var all = Enumerable.Range(0, Hands).Select(i => new Thread(() => { T x; while (q.TryDequeue(out x)) work(x); }) { IsBackground = true }).ToArray(); foreach (var t in all) t.Start(); foreach (var t in all) t.Join(); }
+
+  public void Look(IEnumerable<string> only) {
+    Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find();
+    List<Item> list; lock (Items) list = Items.ToList(); Share(list, Weigh); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = "";
+  }
+
+  void Weigh(Item it) {
+    if (Stop) return; Now = it.Name; var files = new List<KeyValuePair<string, long>>(); var q = new Stack<string>(it.Roots); long size = 0, done = 0; // In AppData, programs and their notes lie side by side: what changed this week will change again.
+    bool mixed = it.Roots.Any(x => (Inside(x, Local) || Inside(x, Roam)) && !Inside(x, Path.Combine(Local, "Programs"))) && it.Kind == "app"; var fresh = DateTime.UtcNow.AddHours(mixed ? -168 : -1).ToFileTimeUtc();
+    while (q.Count > 0 && !Stop) { var d = q.Pop(); foreach (var f in Win.List(d)) {
+        const uint Link = 0x400, Folder = 0x10, Away = 0x1000 | 0x40000 | 0x400000, Sparse = 0x200, Secret = 0x4000, Old = 0x800; if ((f.Attr & (Link | Away)) != 0) continue; var p = d + "\\" + f.Name;
+        if ((f.Attr & Folder) != 0) { if (!NeverIn.Contains(f.Name) && !roots.Contains(p)) q.Push(p); continue; }
+        Interlocked.Increment(ref Seen); if (f.Name.StartsWith("dstorage", StringComparison.OrdinalIgnoreCase)) it.Streams = true;
+        // Room is handed out in steps of 4 KB, so very small files have next to nothing to give.
+        if (f.Size <= 8192 || (f.Attr & (Sparse | Secret | Old)) != 0 || f.Written > fresh || Leave.Contains(Ext(f.Name))) continue;
+        // A file can have several names (conda does this a lot). It takes up room once, so it counts once.
+        if (!twins.TryAdd((ulong)f.Id ^ (ulong)char.ToUpperInvariant(d[0]) << 56, 1)) continue;
+        long full = Win.Round(f.Size), real = f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
+        if (real < full) { done += full - real; it.Done = done; it.Kept += real; files.Add(new KeyValuePair<string, long>(p, -full)); } else { size += full; it.Size = size; files.Add(new KeyValuePair<string, long>(p, full)); } } }
+    it.Files = files; it.Save = Guess(files, size); if (it.Streams) it.Why = "It streams straight from the SSD to the graphics card. Squeezed, it would stutter.";
+  }
+
+  // Tries up to 20 pieces of 64 KB, picked so that every byte has the same chance.
+  static long Guess(List<KeyValuePair<string, long>> files, long size) {
+    if (size == 0) return 0; const int Piece = 65536; int tries = (int)Math.Min(20, 1 + size / 262144); var r = new Random(7); var at = Enumerable.Range(0, tries).Select(i => (long)((i + r.NextDouble()) * size / tries)).ToArray(); int k = 0; long seen = 0; double left = 0; int n = 0; var b = new byte[Piece];
+    foreach (var f in files) { if (f.Value <= 0) continue; long start = seen; seen += f.Value; for (; k < tries && at[k] < seen; k++) try { using (var s = new FileStream(f.Key, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) { s.Position = Math.Max(0, Math.Min(at[k] - start, s.Length - Piece)) / 8192 * 8192; int got = 0, c; while (got < Piece && (c = s.Read(b, got, Piece - got)) > 0) got += c; if (got > 0) { double part = (double)Win.Try(b, got) / got; left += Math.Min(1, (double)Win.Round((long)(f.Value * part)) / f.Value); n++; } } } catch { } if (k >= tries) break; }
+    return n == 0 ? 0 : (long)(size * (1 - left / n));
+  }
+
+  static long Free(string p) { try { return new DriveInfo(p.Substring(0, 1)).AvailableFreeSpace; } catch { return 0; } }
+
+  public void Work(HashSet<int> ids, bool back) {
+    Phase = back ? "back" : "work"; Stop = false; Failed = Busy = 0; Began = DateTime.UtcNow; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).OrderByDescending(i => back ? i.Done : i.Save).ToList();
+    foreach (var it in list) { it.Got = it.Worked = 0; it.State = "wait"; }
+    foreach (var it in list) { if (Stop) break; it.State = "now"; Now = it.Name; var kept = new ConcurrentBag<KeyValuePair<string, long>>(); var todo = it.Files.Where(f => back ? f.Value < 0 : f.Value > 0).OrderByDescending(f => Math.Abs(f.Value)).ToList(); foreach (var f in it.Files.Where(f => back ? f.Value > 0 : f.Value < 0)) kept.Add(f);
+      Share(todo, f => { if (Stop) { kept.Add(f); return; } long full = Math.Abs(f.Value), was = Win.OnDisk(f.Key); if (was < 0) return; // gone since we looked: an update, or removed by its owner
+          // Windows writes the new copy before it lets go of the old one, so leave the drive some air.
+          if (Free(f.Key) < (back ? full - was : full) + (256L << 20)) { Interlocked.Increment(ref Failed); kept.Add(f); return; }
+          int no = back ? (Win.PutBack(f.Key) ? 0 : 1) : Win.Squeeze(f.Key); long now = Win.OnDisk(f.Key); if (now < 0) return; bool small = now < full, same = no != 0 && no != Win.NoGain; if (same) Interlocked.Increment(ref Busy);
+          lock (it) { it.Got += was - now; it.Worked += full; it.Done = Math.Max(0, it.Done + was - now); if (back) { it.Kept += (small ? now : 0) - was; if (!small) it.Size += full; } else if (!same) { it.Kept += now; it.Size = Math.Max(0, it.Size - full); } } if (small || same || back) kept.Add(new KeyValuePair<string, long>(f.Key, small ? -full : full)); });
+      it.Files = kept.ToList(); it.Save = Guess(it.Files, it.Size); it.State = Stop ? "" : "done"; }
+    foreach (var it in list) if (it.State == "wait") it.State = ""; Ended = DateTime.UtcNow; Now = ""; Phase = "done";
+  }
+
+  public string AddFolder(string p) { var no = Refuse(p); if (no != null) return no; int before = Items.Count; Add(p, "mine"); if (Items.Count == before) return "That one is already on the board."; var it = Items[before]; Phase = "look"; Weigh(it); Phase = "ready"; Now = ""; if (it.Size + it.Done < 1 << 20) { lock (Items) Items.Remove(it); return "Nothing in there gets smaller. Photos, videos and zip files already are."; } return null; }
+}
