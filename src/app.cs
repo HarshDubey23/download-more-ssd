@@ -31,7 +31,7 @@ static class App {
     bool first; using (new Mutex(true, "DownloadMoreSSD" + opt("key"), out first)) { if (!first) { MessageBox.Show("It is already open.", "Download More SSD"); return; }
       var random = new byte[16]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(random); key = opt("key") ?? BitConverter.ToString(random).Replace("-", ""); if (opt("folders") != null) only = opt("folders").Split(';');
       var door = new TcpListener(IPAddress.Loopback, int.Parse(opt("port") ?? "0")); door.Start(); host = "127.0.0.1:" + ((IPEndPoint)door.LocalEndpoint).Port;
-      Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; Run(() => engine.Look(only)); Go(() => { while (true) { var c = door.AcceptTcpClient(); Go(() => { try { using (c) Answer(c); } catch { } }); } });
+      Run(() => engine.Look(only)); Go(() => { while (true) { var c = door.AcceptTcpClient(); Go(() => { try { using (c) Answer(c); } catch { } }); } });
       if (opt("no-window") == null) Show("http://" + host + "/#" + key); Go(Leave);
       top = new Form { ShowInTaskbar = false, Opacity = 0, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen, Size = new System.Drawing.Size(1, 1) }; var made = top.Handle; Application.Run(); } }
 
@@ -39,7 +39,7 @@ static class App {
   static bool Run(ThreadStart f) { if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return false; note = ""; Go(() => { try { f(); } catch (Exception e) { note = "Something went wrong: " + e.Message; engine.Phase = "ready"; } finally { busy = 0; turn++; } }); return true; }
 
   // When the window is closed, finish the file in hand and go.
-  static void Leave() { int gone = 0, waited = 0; while (gone < 8) { Thread.Sleep(500); if (watching > 0) gone = 0; else if (seenOnce || ++waited > 180) gone++; } engine.Stop = true; for (int i = 0; i < 600 && busy != 0; i++) Thread.Sleep(100); Environment.Exit(0); }
+  static void Leave() { int gone = 0, waited = 0; while (gone < (busy != 0 ? 30 : 8)) { Thread.Sleep(500); if (watching > 0) gone = 0; else if (seenOnce || ++waited > 180) gone++; } engine.Stop = true; for (int i = 0; i < 600 && busy != 0; i++) Thread.Sleep(100); Environment.Exit(0); }
 
   // The browser is started by the desktop, not by us, so that it does not get administrator rights.
   static void Show(string url) {
@@ -63,7 +63,8 @@ static class App {
     if (what[0] == "GET" && what[1] == "/") { using (var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("page")) using (var t = new StreamReader(r, Encoding.UTF8)) Send(s, "200 OK", "text/html; charset=utf-8", t.ReadToEnd()); return; }
     // Everything else needs the key, in a header that another website cannot send.
     if (h("X-Key") != key || (h("Origin") != "" && h("Origin") != "http://" + host)) { Send(s, "403 Forbidden", "text/plain", "no"); return; }
-    if (what[0] == "GET" && what[1] == "/live") { Interlocked.Increment(ref watching); seenOnce = true; try { Write(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"); string last = null; for (int quiet = 0; ; quiet++) { var now = State(); if (now != last || quiet >= 10) { Write(s, now + "\n"); last = now; quiet = 0; } Thread.Sleep(120); } } finally { Interlocked.Decrement(ref watching); } }
+    if (what[0] == "GET" && what[1] == "/live") { c.SendTimeout = 0; Interlocked.Increment(ref watching); seenOnce = true; try { // A window that is too slow to read, or asleep in the background, is still open: wait for it.
+        Write(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"); string last = null; for (int quiet = 0; ; quiet++) { var now = State(); if (now != last || quiet >= 10) { Write(s, now + "\n"); last = now; quiet = 0; } Thread.Sleep(200); } } finally { Interlocked.Decrement(ref watching); } }
     if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
     var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
     switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false)); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(() => engine.Look(only)); break; case "stop": engine.Stop = true; break;

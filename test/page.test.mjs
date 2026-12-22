@@ -16,7 +16,7 @@ const phase = (page, p) => page.waitForFunction(p => globalThis.more?.state()?.p
 
 test('the website: the promised number is the number you get, and it can be put back', async () => {
   const page = await open(page0), want = (await go(page)).replace('Download ', ''); assert.match(want, /^\d+\.\d GB$/); await page.click('#go'); await phase(page, 'work'); assert.equal(await go(page), 'Stop'); await phase(page, 'done');
-  assert.equal(await say(page), `You just downloaded ${want} of SSD`); assert.match(await page.textContent('#sub'), /Files deleted: 0/); await page.click('#back'); await page.waitForFunction(() => more.state().phase === 'done' && more.state().items.every(i => !i.done), null, { timeout: 30000 }); assert.equal(await say(page), 'Everything is back as it was'); assert.equal(await go(page), 'Download ' + want);
+  assert.equal(await say(page), `You just downloaded ${want} of SSD`); assert.match(await page.textContent('#sub'), /Files deleted: 0/); await page.waitForFunction(() => more.view().chips().some(c => c.k < .95) && more.view().rest(), null, { timeout: 10000 }); await page.click('#back'); await page.waitForFunction(() => more.state().phase === 'done' && more.state().items.every(i => !i.done), null, { timeout: 30000 }); assert.equal(await say(page), 'Everything is back as it was'); assert.equal(await go(page), 'Download ' + want);
   assert.deepEqual(page.bad, []); assert.ok(page.asked.every(u => /^(file|data|blob):/.test(u)), page.asked.find(u => !/^(file|data|blob):/.test(u))); await page.context().close();
 });
 

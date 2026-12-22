@@ -14,13 +14,13 @@ function group() {
   const all = sum(s.items, room) || 1, big = s.items.filter(i => room(i) / all > .0035).sort((a, b) => room(b) - room(a)).slice(0, 64), ids = new Set(big.map(i => i.id)), rest = s.items.filter(i => !ids.has(i.id)); groups = big.map(i => ({ id: i.id, name: i.name, of: [i] })); if (rest.length) groups.push({ id: -1, name: rest.length === 1 ? rest[0].name : `${rest.length} small ones`, of: rest });
 }
 function draw() {
-  const list = groups.map(g => { const v = sum(g.of, room), left = sum(g.of, i => i.size + i.kept); return { id: g.id, name: g.name, v, k: left / v, left, off: s.phase !== 'look' && g.of.every(i => off.has(i.id) || i.why) }; }).filter(i => i.v > 0); view?.show(list, { lines: s.phase !== 'look', text: live ? `${s.drive} ${gb(s.total, 0)}` : 'MADE-UP LAPTOP' });
+  const list = groups.map(g => { const v = sum(g.of, room), left = sum(g.of, i => i.size + i.kept); return { id: g.id, name: g.name, v, k: left / v, left, off: s.phase !== 'look' && g.of.every(i => off.has(i.id) || i.why) }; }).filter(i => i.v > 0); view?.show(list, { press: s.phase === 'work', pause: live ? .55 : 0, end: s.phase === 'done', lines: s.phase !== 'look', text: live ? `${s.drive} ${gb(s.total, 0)}` : 'MADE-UP LAPTOP' });
 }
 
 const time = () => s.left < 0 ? '' : s.left < 55 ? 'Less than a minute left. ' : `About ${s.left < 90 ? 'a minute' : s.left < 5400 ? Math.round(s.left / 60) + ' minutes' : Math.round(s.left / 3600) + ' hours'} left. `;
 const took = n => n < 90 ? `${Math.max(1, Math.round(n))} seconds` : `${Math.round(n / 60)} minutes`;
 // Download speed, over the last few seconds.
-let trail = []; const speed = got => { const last = trail.at(-1); if (last && s.secs < last[0]) trail = []; if (!last || s.secs !== last[0]) trail.push([s.secs, got]); while (trail.length > 2 && s.secs - trail[0][0] > 6) trail.shift(); const [a, b] = [trail[0], trail.at(-1)]; return b[0] - a[0] > 1 && b[1] > a[1] ? `${Math.round((b[1] - a[1]) / (b[0] - a[0]) / 1e6)} MB/s. ` : ''; };
+let trail = []; const speed = got => { if (!live) return ''; const last = trail.at(-1); if (last && s.secs < last[0]) trail = []; if (!last || s.secs !== last[0]) trail.push([s.secs, got]); while (trail.length > 2 && s.secs - trail[0][0] > 6) trail.shift(); const [a, b] = [trail[0], trail.at(-1)]; return b[0] - a[0] > 1 && b[1] > a[1] ? `${Math.round((b[1] - a[1]) / (b[0] - a[0]) / 1e6)} MB/s. ` : ''; };
 const small = () => s.items.filter(i => can(i) && !off.has(i.id) && i.size < 2.5e9).sort((a, b) => b.save - a.save)[0]; // the one to try first
 let main = '', armed = false, carry = 0;
 
@@ -28,7 +28,7 @@ function tell(next) {
   const first = !s, was = s?.phase; s = next; if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
   if (s.note && s.note !== asked) note(asked = s.note); else if (!s.note) asked = ''; draw(); const save = sum(picked(), i => i.save), run = sum(s.items, i => i.got), got = carry + run, plus = $('plus'), where = live ? 'This SSD' : 'This made-up laptop', act = (what, text, on) => { main = what; label(text, on); };
   if (s.phase === 'look') { const so = sum(s.items.filter(can), i => i.save); say(so > 5e7 ? `${gb(so)} found so far` : 'Looking for the SSD you already own', live ? `${s.seen.toLocaleString('en')} files so far${s.now ? `, now ${s.now}` : ''}. Nothing is being changed.` : 'A made-up laptop, to show how it goes.'); plus.textContent = ''; act('arm', armed ? 'Starts by itself' : 'Start when ready'); only(); }
-  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${speed(run)}${time()}What gives most goes first. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); act('stop', 'Stop'); only(); }
+  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${speed(run)}${time()}What gives most goes first. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); act('stop', 'Stop'); only(...(view ? ['hush'] : [])); }
   else if (s.phase === 'back') { say('Putting everything back', `${time()}${s.now ? `Now ${s.now}.` : ''}`); plus.textContent = gb(Math.abs(run)); act('stop', 'Stop'); only(); }
   else {
     const done = sum(s.items, i => i.done), freed = s.phase === 'done' && run > 0, left = s.busy + s.failed, more = save > Math.max(5e6, got * .04), one = !freed && live && picked().length > 3 && small();
@@ -54,7 +54,7 @@ const s0 = () => s?.items ?? []; addEventListener('resize', wide);
 
 const give = text => engine.do(text).then(ok => ok || note('Still busy with the last thing. Try again in a moment.'));
 // What earlier runs in this window gave still counts.
-const start = l => { carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id)); };
+const start = l => { try { air ??= new AudioContext(); air.resume(); } catch { } carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id)); };
 $('one').onclick = () => start([small()]);
 $('go').onclick = () => {
   if (gone) return; if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get') return $('get').scrollIntoView(); const l = picked(); if (l.length) start(l);
@@ -68,7 +68,14 @@ function rows() {
   l.forEach((i, n) => { const la = box.children[n].firstElementChild, [c, name, size] = la.children; c.checked = can(i) && !off.has(i.id); c.disabled = !can(i); c.onchange = () => flip([i], c.checked); name.textContent = i.name; la.title = i.at || ''; const a = document.createElement('b'); a.textContent = gb(i.size + i.kept - (can(i) ? i.save : 0)); size.replaceChildren(gb(i.size + i.kept), ...(can(i) ? [' → ', a] : [])); let why = la.children[3]; const text = i.why || ''; if (text && !why) la.append(why = document.createElement('small')); if (why) why.textContent = text; });
 }
 
-let last = [null]; const over = (id, x, y) => { last = [id, x, y]; const t = $('tip'), g = groups.find(g => g.id === id); t.hidden = !g; if (!g) return; const now = sum(g.of, i => i.size + i.kept), save = sum(g.of.filter(can), i => i.save), done = sum(g.of, i => i.done), idle = s.phase === 'ready' || s.phase === 'done', no = g.of.every(i => off.has(i.id)), b = document.createElement('b'); b.textContent = g.name; const why = g.of.length === 1 && g.of[0].why; t.replaceChildren(b, why ? why : save > 5e6 ? `Takes ${gb(now)}, would take ${gb(now - save)}.${idle ? no ? ' Left alone. Click to squeeze it.' : ' Click to leave it alone.' : ''}` : done > 0 ? `Took ${gb(now + done)}, now takes ${gb(now)}.` : `Takes ${gb(now)}. Already as small as it gets.`); const r = t.getBoundingClientRect(); t.style.transform = `translate(${Math.min(innerWidth - r.width - 10, x + 16)}px,${Math.min(innerHeight - r.height - 10, y + 18)}px)`; };
+let last = [null]; // where the pointer was
+// A press has to be heard. Nothing is loaded: the thud is made here.
+let air, loud = true, blows = 0; function slam(force) {
+  if (!loud || !air || document.hidden) return; const t = air.currentTime, v = force * (live && ++blows > 14 ? .3 : .8), out = air.createGain(); out.gain.value = v; out.connect(air.destination); const tone = (type, from, to, len, g) => { const o = air.createOscillator(), e = air.createGain(); o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len); e.gain.setValueAtTime(g, t); e.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(e).connect(out); o.start(t); o.stop(t + len); };
+  tone('sine', 150, 38, .34, .9); tone('triangle', 420 + 90 * Math.random(), 190, .09, .22); tone('square', 1310, 870, .035, .05); const n = air.createBufferSource(), b = air.createBuffer(1, air.sampleRate * .16, air.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 5; const f = air.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700 + 500 * Math.random(); f.Q.value = .7; const e = air.createGain(); e.gain.value = .75; n.buffer = b; n.connect(f).connect(e).connect(out); n.start(t);
+}
+$('hush').onclick = () => { loud = !loud; $('hush').textContent = loud ? 'Sound off' : 'Sound on'; };
+const over = (id, x, y) => { last = [id, x, y]; const t = $('tip'), g = groups.find(g => g.id === id); t.hidden = !g; if (!g) return; const now = sum(g.of, i => i.size + i.kept), save = sum(g.of.filter(can), i => i.save), done = sum(g.of, i => i.done), idle = s.phase === 'ready' || s.phase === 'done', no = g.of.every(i => off.has(i.id)), b = document.createElement('b'); b.textContent = g.name; const why = g.of.length === 1 && g.of[0].why; t.replaceChildren(b, why ? why : save > 5e6 ? `Takes ${gb(now)}, would take ${gb(now - save)}.${idle ? no ? ' Left alone. Click to squeeze it.' : ' Click to leave it alone.' : ''}` : done > 0 ? `Took ${gb(now + done)}, now takes ${gb(now)}.` : `Takes ${gb(now)}. Already as small as it gets.`); const r = t.getBoundingClientRect(); t.style.transform = `translate(${Math.min(innerWidth - r.width - 10, x + 16)}px,${Math.min(innerHeight - r.height - 10, y + 18)}px)`; };
 const pick = id => { const g = groups.find(g => g.id === id); if (!g || !(s.phase === 'ready' || s.phase === 'done')) return; const l = g.of.filter(can); if (l.length) flip(l, l.every(i => off.has(i.id))); };
 
 async function picture() {
@@ -84,6 +91,6 @@ async function listen() {
 }
 
 document.fonts.load('600 40px Anybody').then(() => document.fonts.ready).then(() => {
-  try { view = board($('board'), { over, pick }); } catch { $('board').hidden = true; note('This computer cannot draw the SSD, but everything works. See “Choose programs”.'); }
+  try { view = board($('board'), { over, pick, slam, room: () => ({ top: $('hold').offsetTop, ch: $('hold').offsetHeight }) }); } catch { $('board').hidden = true; note('This computer cannot draw the SSD, but everything works. See “Choose programs”.'); }
   if (live) listen(); else { $('read').hidden = false; $('wrong').hidden = /Windows/.test(navigator.userAgent); engine = demo(tell); } globalThis.more = { view: () => view, state: () => s, off };
 });

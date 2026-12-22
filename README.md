@@ -2,11 +2,13 @@
 
 The "download more RAM" joke, except this one works. One button, and the programs on your Windows PC take less room. They keep running, and no file is deleted.
 
-![The window is a drawing of your SSD. Each black chip is a program. Pressing the button squeezes the chips and uncovers gold pads, which are free space.](demo.gif)
+![The window is a drawing of your SSD. Each black chip is a program. A steel press squeezes them one by one and uncovers gold pads, which are free space.](demo.gif)
 
 **[Try it on a made-up laptop](https://harshdubey23.github.io/download-more-ssd/)** · **[Download for Windows 10 and 11](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)**
 
 On the laptop it was made on, it looked at 1.4 million files in about half a minute and found close to 40 GB in 93 programs. That number is an estimate until you press the button.
+
+Two programs have been squeezed there for real so far: Miniconda went from 7.4 to 3.1 GB, and Tableau from 1.9 to 0.9 GB in 51 seconds. Files on that drive were fingerprinted before and after each run (400 the first time, 550 the second), and every one of them is unchanged.
 
 ## How it works
 
