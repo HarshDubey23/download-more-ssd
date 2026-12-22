@@ -3,7 +3,7 @@ import { NeutralToneMapping, AmbientLight, CanvasTexture, CircleGeometry, Color,
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const L = 80, W = 22, EDGE = { left: 7.2, right: 4.6, side: 1.5 }, PITCH = .62, still = matchMedia('(prefers-reduced-motion: reduce)');
-export const gb = (n, d) => { const v = n / 1e9; return v < .05 && n > 0 ? Math.max(1, Math.round(n / 1e6)) + '\u00a0MB' : v.toFixed(d ?? (v < 100 ? 1 : 0)) + '\u00a0GB'; };
+export const gb = (n, d) => { const v = n / 1e9; return v < .9995 && n > 0 ? Math.max(1, Math.round(n / 1e6)) + '\u00a0MB' : v.toFixed(d ?? (v < 100 ? 1 : 0)) + '\u00a0GB'; };
 
 // Squarified treemap: every program gets board room in proportion to what it takes on the disk.
 export function lay(list, x, y, w, h, out = []) {

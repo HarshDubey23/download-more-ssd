@@ -88,7 +88,7 @@ th{font-weight:750}thead th{border-bottom:2px solid var(--ink)}td b{color:var(--
       <p id="note" role="status" hidden></p>
       <div><p id="say" aria-live="polite"></p><p id="sub"></p></div>
       <div id="acts"><button id="go" class="label" type="button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M6.5 10 12 15.5 17.5 10M4 20.5h16"/></svg><span>Looking</span></button>
-      <div id="more"><button class="plain" id="choose" type="button" hidden>Choose programs</button><button class="plain" id="save" type="button" hidden>Save the picture</button><button class="plain" id="again" type="button" hidden>Look again</button><button class="plain" id="back" type="button" hidden>Put it all back</button><a class="plain" id="how" href="#read" hidden>Is this real?</a></div></div>
+      <div id="more"><button class="plain" id="one" type="button" hidden></button><button class="plain" id="choose" type="button" hidden>Choose programs</button><button class="plain" id="save" type="button" hidden>Save the picture</button><button class="plain" id="again" type="button" hidden>Look again</button><button class="plain" id="back" type="button" hidden>Put it all back</button><a class="plain" id="how" href="#read" hidden>Is this real?</a></div></div>
     </div>
   </div>
   <article id="read" hidden>
@@ -100,8 +100,13 @@ th{font-weight:750}thead th{border-bottom:2px solid var(--ink)}td b{color:var(--
       <table><thead><tr><th scope="col">On one ordinary laptop</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody><tr><th scope="row">650 MB of its programs</th><td>650 MB</td><td><b>348 MB</b></td></tr><tr><th scope="row">Reading them from the SSD</th><td>593 MB/s</td><td>548 MB/s</td></tr></tbody></table>
       <p>Measured on 665 random pieces of the programs on that laptop. Yours will differ: big games often come squeezed already, office and developer programs rarely do. Unpacking also takes a little work from the processor, so very old computers may feel it.</p>
       <p>When a program updates itself, its new files are full size again. Run this again after a few months.</p></div></section>
+    <section><h2>Why not PC Manager or Disk Cleanup?</h2><div>
+      <p>Use those too. They delete temporary files, caches and old updates. That helps, and then those places fill up again.</p>
+      <p>This deletes nothing. It makes the programs themselves smaller, which cleaners do not touch.</p></div></section>
+    <section><h2>How you can trust it</h2><ul>
+      <li>It checks itself: 200 files, spread over everything it touches, are read in full before and after. If one ever differs, it puts that file back and stops.</li><li>You can try it on one program first, and use that for a day.</li><li>The squeezing is done by Windows. This program only finds what to squeeze and asks.</li><li>All of its code is public, and the part that touches your files is one file.</li></ul></section>
     <section><h2>What it leaves alone</h2><ul>
-      <li>Windows itself, drivers and virus scanners</li><li>Your documents, pictures, videos, music and downloads</li><li>Browser data, databases and anything that changed in the last hour, or in the last week inside AppData</li><li>Files another program is writing to</li><li>Games that stream straight from the SSD to the graphics card, because those would stutter</li></ul></section>
+      <li>Windows itself, drivers and virus scanners</li><li>Your documents, pictures, videos, music and downloads</li><li>Browser data, databases and anything that changed in the last hour, or in the last week inside AppData</li><li>Files another program is writing to, and files under 64 KB, which are not worth the wait</li><li>Games that stream straight from the SSD to the graphics card, because those would stutter</li></ul></section>
     <section id="get"><h2>Get it for Windows</h2><div>
       <p id="wrong" hidden>This works on Windows 10 and 11. On this device you can play with the demo and send the link to your PC.</p>
       <a class="label" href="https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M6.5 10 12 15.5 17.5 10M4 20.5h16"/></svg><span>Download the 1 MB program</span></a>

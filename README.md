@@ -6,13 +6,21 @@ The "download more RAM" joke, except this one works. One button, and the program
 
 **[Try it on a made-up laptop](https://harshdubey23.github.io/download-more-ssd/)** · **[Download for Windows 10 and 11](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)**
 
-On the laptop it was made on, it found 45 GB in 94 programs after looking at 1.4 million files for 31 seconds. That number is an estimate until you press the button.
+On the laptop it was made on, it looked at 1.4 million files in about half a minute and found close to 40 GB in 93 programs. That number is an estimate until you press the button.
 
 ## How it works
 
 Windows 10 and 11 can store a program squeezed and unpack it in memory while it is read. Microsoft built this so that Windows would fit on small tablets, and it is still there, behind a command line tool. This program finds your programs and games by itself, tries small pieces of each in memory to see what they would save, and asks Windows to squeeze the ones you leave ticked.
 
 A program that reads a squeezed file gets exactly the bytes it always got. When a program writes to one, for example during an update, Windows unpacks it first. So after big updates there is something to download again.
+
+## Why not PC Manager or Disk Cleanup?
+
+Use those too. They delete things: temporary files, caches, old update files, the recycle bin. That helps, and then those places fill up again. This deletes nothing. It makes the programs themselves smaller, which cleaners do not touch.
+
+## How long does it take?
+
+What gives most goes first, whichever program it is in. On that laptop 5% of the files hold 86% of the bytes, so most of the room comes early. You see the speed and the time left, you can stop at any time, and you can keep using the computer. Files under 64 KB are skipped: they are two thirds of all files and hold 3% of the room.
 
 ## What it costs
 
@@ -31,6 +39,7 @@ Your numbers will differ. Office, developer tools and older games shrink a lot. 
 - Documents, pictures, videos, music, downloads and OneDrive files
 - Browser data, databases, and anything that changed in the last hour (in the last week for programs inside AppData)
 - Files that something is writing to at that moment
+- Files under 64 KB
 - Games that use DirectStorage, because squeezed they would stutter
 
 ## Undo
@@ -45,7 +54,13 @@ compact /u /exe /i /s:"C:\Program Files\Some Program"
 
 ## Should you trust it?
 
-You should not have to. The program is not signed, because a certificate costs money every year, so Windows may warn you about it. You can make it yourself instead: download this repository and double-click `build.cmd`. It uses the C# compiler that is already inside Windows, takes about two seconds and installs nothing.
+You should not have to.
+
+- It checks itself. 200 files, spread over everything it touches, are read in full before and after and compared. If one ever differs, it puts that file back and stops.
+- You can start small. **Try only … first** squeezes one program. Use it for a day, then come back.
+- The squeezing is done by Windows, not by code from here.
+
+The program is not signed, because a certificate costs money every year, so Windows may warn you about it. You can make it yourself instead: download this repository and double-click `build.cmd`. It uses the C# compiler that is already inside Windows, takes about two seconds and installs nothing.
 
 It asks for administrator permission because that is where programs live. The window is a page served by the program to your own computer only, behind a random key, and nothing is ever sent to the internet. What touches your files is one file: [src/engine.cs](src/engine.cs).
 

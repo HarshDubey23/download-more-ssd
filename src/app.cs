@@ -50,7 +50,7 @@ static class App {
 
   static string State() {
     Item[] list; lock (engine.Items) list = engine.Items.ToArray(); long free = 0, total = 0; var c = Path.GetPathRoot(Environment.SystemDirectory); try { var d = new DriveInfo(c); free = d.AvailableFreeSpace; total = d.TotalSize; } catch { }
-    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(new { phase = engine.Phase, now = engine.Now, seen = engine.Seen, turn, failed = engine.Failed, busy = engine.Busy, left = engine.Left, note, admin, drive = c.Substring(0, 2), free, total, secs = Math.Round(((engine.Phase == "done" ? engine.Ended : DateTime.UtcNow) - engine.Began).TotalSeconds, 1),
+    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(new { phase = engine.Phase, now = engine.Now, seen = engine.Seen, turn, failed = engine.Failed, busy = engine.Busy, left = engine.Left, proved = engine.Proved, wrong = engine.Wrong, note, admin, drive = c.Substring(0, 2), free, total, secs = Math.Round(((engine.Phase == "done" ? engine.Ended : DateTime.UtcNow) - engine.Began).TotalSeconds, 1),
       items = list.Select(i => new { id = i.Id, name = i.Name, kind = i.Kind, size = i.Size, save = i.Save, got = i.Got, worked = i.Worked, done = i.Done, kept = i.Kept, state = i.State, why = i.Why, at = i.Roots[0] }).ToArray() });
   }
 

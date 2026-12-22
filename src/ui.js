@@ -18,20 +18,29 @@ function draw() {
 }
 
 const time = () => s.left < 0 ? '' : s.left < 55 ? 'Less than a minute left. ' : `About ${s.left < 90 ? 'a minute' : s.left < 5400 ? Math.round(s.left / 60) + ' minutes' : Math.round(s.left / 3600) + ' hours'} left. `;
+const took = n => n < 90 ? `${Math.max(1, Math.round(n))} seconds` : `${Math.round(n / 60)} minutes`;
+// Download speed, over the last few seconds.
+let trail = []; const speed = got => { const last = trail.at(-1); if (last && s.secs < last[0]) trail = []; if (!last || s.secs !== last[0]) trail.push([s.secs, got]); while (trail.length > 2 && s.secs - trail[0][0] > 6) trail.shift(); const [a, b] = [trail[0], trail.at(-1)]; return b[0] - a[0] > 1 && b[1] > a[1] ? `${Math.round((b[1] - a[1]) / (b[0] - a[0]) / 1e6)} MB/s. ` : ''; };
+const small = () => s.items.filter(i => can(i) && !off.has(i.id) && i.size < 2.5e9).sort((a, b) => b.save - a.save)[0]; // the one to try first
+let main = '', armed = false, carry = 0;
+
 function tell(next) {
   const first = !s, was = s?.phase; s = next; if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
-  if (s.note && s.note !== asked) note(asked = s.note); else if (!s.note) asked = ''; draw(); const save = sum(picked(), i => i.save), got = sum(s.items, i => i.got), plus = $('plus'), where = live ? 'This SSD' : 'This made-up laptop'; 
-  if (s.phase === 'look') { const so = sum(s.items.filter(can), i => i.save); say(so > 5e7 ? `${gb(so)} found so far` : 'Looking for the SSD you already own', live ? `${s.seen.toLocaleString('en')} files so far${s.now ? `, now ${s.now}` : ''}. Nothing is being changed.` : 'A made-up laptop, to show how it goes.'); plus.textContent = ''; label('Looking', false); only(); }
-  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${time()}The biggest files go first, so most of it comes early. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); label('Stop'); only(); }
-  else if (s.phase === 'back') { say('Putting everything back', `${time()}${s.now ? `Now ${s.now}.` : ''}`); plus.textContent = gb(Math.abs(got)); label('Stop'); only(); }
+  if (s.note && s.note !== asked) note(asked = s.note); else if (!s.note) asked = ''; draw(); const save = sum(picked(), i => i.save), run = sum(s.items, i => i.got), got = carry + run, plus = $('plus'), where = live ? 'This SSD' : 'This made-up laptop', act = (what, text, on) => { main = what; label(text, on); };
+  if (s.phase === 'look') { const so = sum(s.items.filter(can), i => i.save); say(so > 5e7 ? `${gb(so)} found so far` : 'Looking for the SSD you already own', live ? `${s.seen.toLocaleString('en')} files so far${s.now ? `, now ${s.now}` : ''}. Nothing is being changed.` : 'A made-up laptop, to show how it goes.'); plus.textContent = ''; act('arm', armed ? 'Starts by itself' : 'Start when ready'); only(); }
+  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${speed(run)}${time()}What gives most goes first. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); act('stop', 'Stop'); only(); }
+  else if (s.phase === 'back') { say('Putting everything back', `${time()}${s.now ? `Now ${s.now}.` : ''}`); plus.textContent = gb(Math.abs(run)); act('stop', 'Stop'); only(); }
   else {
-    const done = sum(s.items, i => i.done), freed = s.phase === 'done' && got > 0; const left = s.busy + s.failed;
-    if (freed) { say(`You just downloaded ${gb(got)} of SSD`, `Files deleted: 0. ${live ? `${s.drive} now has` : 'The made-up laptop now has'} ${gb(s.free)} free.${left ? ` ${left.toLocaleString('en')} ${left === 1 ? 'file was' : 'files were'} in use or out of reach and stayed as they were.` : ''}`); plus.textContent = '+' + gb(got); }
-    else if (s.phase === 'done' && got < 0) { say('Everything is back as it was', `${s.drive} has ${gb(s.free)} free.`); plus.textContent = ''; }
+    const done = sum(s.items, i => i.done), freed = s.phase === 'done' && run > 0, left = s.busy + s.failed, more = save > Math.max(5e6, got * .04), one = !freed && live && picked().length > 3 && small();
+    if (s.wrong) { say('Stopped: a file did not read back the same', 'It has been put back as it was. Something is wrong with this SSD or its driver, so please check it before trying again.'); plus.textContent = ''; }
+    else if (freed) { say(`You just downloaded ${gb(got)} of SSD`, `Files deleted: 0. ${s.proved ? `${s.proved} ${s.proved === 1 ? 'file' : 'files'} read in full before and after: all the same. ` : ''}${live ? `${s.drive} now has` : 'The made-up laptop now has'} ${gb(s.free)} free.${left ? ` ${left.toLocaleString('en')} ${left === 1 ? 'file was' : 'files were'} in use or out of reach and stayed as they were.` : ''}${live ? ` It took ${took(s.secs)}.` : ''}`); plus.textContent = '+' + gb(got); }
+    else if (s.phase === 'done' && run < 0) { say('Everything is back as it was', `${s.drive} has ${gb(s.free)} free.`); plus.textContent = ''; }
     else if (save > 0) { say(`${where} has ${gb(save)} you never downloaded`, `Your programs get smaller and keep working. Nothing is deleted.${live && !s.admin ? ' Without administrator permission, some programs are out of reach.' : ''}`); plus.textContent = ''; }
     else { say(done > 0 ? 'This SSD is fully downloaded' : 'There is nothing to download here', done > 0 ? `${gb(done)} are already saved. Come back after your programs have updated.` : 'Everything here is small already. Try adding a folder of your own.'); plus.textContent = done > 0 ? '+' + gb(done) : ''; }
-    if (!live && freed) label('Now do yours'); else if (freed) label('Save the picture'); else if (save > 0) label(`Download ${gb(save)}`); else label('Look again');
-    only(...(live ? ['choose', ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(freed ? ['again'] : [])] : freed ? ['save', 'back', 'how'] : ['choose', 'how']));
+    if (!live && freed) act('get', 'Now do yours'); else if (freed && more) act('go', `Download ${gb(save)} more`); else if (freed) act('picture', 'Save the picture'); else if (save > 0) act('go', `Download ${gb(save)}`); else act('again', 'Look again');
+    if (one) $('one').textContent = `Try only ${one.name} first`;
+    only(...(live ? [...(one ? ['one'] : []), 'choose', ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(freed ? more ? ['save'] : ['again'] : [])] : freed ? ['save', 'back', 'how'] : ['choose', 'how']));
+    if (armed && was === 'look') { armed = false; if (save > 0) start(picked()); }
   }
   if ($('pick').open) rows(); over(...last); wide();
 }
@@ -39,16 +48,19 @@ function tell(next) {
 let ends, at = 0;
 function wide() {
   const top = $('top'), h = top.firstElementChild, w = innerWidth, room = top.clientWidth - 2 * parseFloat(getComputedStyle(top).paddingLeft), alone = getComputedStyle(top).flexDirection === 'column'; if (at !== w) { at = w; const probe = h.cloneNode(true); probe.style.cssText = 'position:absolute;visibility:hidden;transition:none;width:max-content'; top.append(probe); ends = [50, 100, 150].map(s => { probe.style.fontStretch = s + '%'; return probe.offsetWidth; }); probe.remove(); }
-  const n = $('plus').textContent ? $('plus').offsetWidth : 0, free = room - (alone || !n ? 0 : n + w * .035), [a, b, c] = ends, s = free < b ? 50 + 50 * (free - a) / (b - a) : 100 + 50 * (free - b) / (c - b); document.documentElement.style.setProperty('--squeeze', Math.max(50, Math.min(150, n ? Math.min(s, 118 - 60 * Math.min(1, Math.abs(sum(s0(), i => i.got)) / (aim || 1))) : s)).toFixed(1) + '%');
+  const n = $('plus').textContent ? $('plus').offsetWidth : 0, free = room - (alone || !n ? 0 : n + w * .035), [a, b, c] = ends, s = free < b ? 50 + 50 * (free - a) / (b - a) : 100 + 50 * (free - b) / (c - b); document.documentElement.style.setProperty('--squeeze', Math.max(50, Math.min(150, n ? Math.min(s, 118 - 60 * Math.min(1, Math.abs(carry + sum(s0(), i => i.got)) / (aim || 1))) : s)).toFixed(1) + '%');
 }
 const s0 = () => s?.items ?? []; addEventListener('resize', wide);
 
 const give = text => engine.do(text).then(ok => ok || note('Still busy with the last thing. Try again in a moment.'));
+// What earlier runs in this window gave still counts.
+const start = l => { carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id)); };
+$('one').onclick = () => start([small()]);
 $('go').onclick = () => {
-  if (gone) return; if (s.phase === 'work' || s.phase === 'back') return give('stop'); const got = sum(s.items, i => i.got); if (s.phase === 'done' && got > 0) return live ? picture() : $('get').scrollIntoView(); const l = picked(); if (!l.length) return give('again'); aim = sum(l, i => i.save); give('go ' + l.map(i => i.id));
+  if (gone) return; if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get') return $('get').scrollIntoView(); const l = picked(); if (l.length) start(l);
 };
 $('choose').onclick = () => { rows(); $('pick').showModal(); }; $('shut').onclick = () => $('pick').close(); $('pick').onclick = e => { if (e.target === $('pick')) $('pick').close(); }; $('add').hidden = !live; $('add').onclick = () => { $('pick').close(); give('add'); };
-$('again').onclick = () => give('again'); $('save').onclick = () => picture(); $('back').onclick = () => { const l = s.items.filter(i => i.done > 0), need = sum(l, i => i.done); if (live && need > s.free - 1e9) return note(`Putting everything back needs ${gb(need)}, and ${s.drive} has ${gb(s.free)} free. Make some room first.`); give('back ' + l.map(i => i.id)); };
+$('again').onclick = () => { carry += Math.max(0, sum(s.items, i => i.got)); give('again'); }; $('save').onclick = () => picture(); $('back').onclick = () => { const l = s.items.filter(i => i.done > 0), need = sum(l, i => i.done); if (live && need > s.free - 1e9) return note(`Putting everything back needs ${gb(need)}, and ${s.drive} has ${gb(s.free)} free. Make some room first.`); carry = 0; give('back ' + l.map(i => i.id)); };
 function flip(list, on) { for (const i of list) on ? off.delete(i.id) : off.add(i.id); tell(s); }
 
 function rows() {
@@ -60,7 +72,7 @@ let last = [null]; const over = (id, x, y) => { last = [id, x, y]; const t = $('
 const pick = id => { const g = groups.find(g => g.id === id); if (!g || !(s.phase === 'ready' || s.phase === 'done')) return; const l = g.of.filter(can); if (l.length) flip(l, l.every(i => off.has(i.id))); };
 
 async function picture() {
-  const got = sum(s.items, i => i.got) || sum(s.items, i => i.done), c = document.createElement('canvas'); c.width = 1200; c.height = 630; const g = c.getContext('2d'); g.fillStyle = '#f59dbd'; g.fillRect(0, 0, 1200, 630); const b = view && await view.picture(1200, 430); if (b) g.drawImage(b, 0, 128);
+  const got = carry + sum(s.items, i => i.got) || sum(s.items, i => i.done), c = document.createElement('canvas'); c.width = 1200; c.height = 630; const g = c.getContext('2d'); g.fillStyle = '#f59dbd'; g.fillRect(0, 0, 1200, 630); const b = view && await view.picture(1200, 430); if (b) g.drawImage(b, 0, 128);
   const text = (t, x, y, px, weight, wide, color, right) => { g.font = `${weight} ${px}px Anybody`; g.fontStretch = wide; g.fillStyle = color; g.textAlign = right ? 'right' : 'left'; g.fillText(t, x, y); }; text('I just downloaded', 48, 82, 54, 850, 'normal', '#210b15'); const at = 48 + g.measureText('I just downloaded ').width; text(`${gb(got)} of SSD`, at, 82, 54, 850, 'normal', '#0c6b43'); text('Files deleted: 0', 48, 138, 34, 650, 'normal', '#5b2138'); text(live ? 'github.com/HarshDubey23/download-more-ssd' : 'Demo on a made-up laptop', 48, 592, 28, 650, 'normal', '#210b15');
   c.toBlob(blob => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'download-more-ssd.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); note('Saved as download-more-ssd.png. It shows sizes, not the names of your programs.'); });
 }

@@ -27,7 +27,7 @@ before(async () => {
   const words = 'the quick brown fox jumps over the lazy dog '; for (let i = 0; i < 400; i++) put(`Editor/code/part ${i}.js`, (words + i + '\n').repeat(200 + i * 7));
   put('Editor/ünïcode/日本語 नमस्ते.txt', words.repeat(9000)); const ro = put('Editor/readonly.dll', words.repeat(9000)); chmodSync(ro, 0o444); const twin = put('Editor/one.dll', words.repeat(20000)); linkSync(twin, join(box, 'Editor', 'two.dll'));
   put('Editor/' + 'deep/'.repeat(50) + 'end.txt', words.repeat(5000));
-  put('Mixed/noise.bin', randomBytes(3 << 20)); put('Mixed/text.txt', words.repeat(60000)); put('Mixed/photo.jpg', words.repeat(9000)); put('Mixed/driver.sys', words.repeat(9000)); put('Mixed/state.vscdb', words.repeat(9000)); put('Mixed/User Data/history', words.repeat(9000)); put('Mixed/tiny.txt', 'small'); writeFileSync(join(box, 'Mixed', 'fresh.txt'), words.repeat(9000));
+  put('Mixed/noise.bin', randomBytes(3 << 20)); put('Mixed/text.txt', words.repeat(60000)); put('Mixed/photo.jpg', words.repeat(9000)); put('Mixed/driver.sys', words.repeat(9000)); put('Mixed/state.vscdb', words.repeat(9000)); put('Mixed/User Data/history', words.repeat(9000)); put('Mixed/tiny.txt', 'small'); put('Mixed/little.txt', words.repeat(1300)); writeFileSync(join(box, 'Mixed', 'fresh.txt'), words.repeat(9000));
   put('Streamer/dstorage.dll', words.repeat(9000)); put('Streamer/world.dat', words.repeat(60000)); put('Small/a.txt', words);
   execFileSync('cmd', ['/c', 'mklink', '/J', join(box, 'Editor', 'elsewhere'), join(box, 'Streamer')]);
   first = print(); app = spawn(exe, ['--no-admin', '--no-window', '--port', String(port), '--key', 'test', '--folders', box]); app.gone = new Promise(r => app.on('exit', r)); await wait(700); await listen(); await until(s => s.turn === 1);
@@ -39,11 +39,11 @@ test('it finds the programs and leaves out what is too small', () => { assert.de
 test('squeezing keeps every byte, every name and every date, and frees what it says', async () => {
   const was = sizes(), guess = last.items.find(i => i.name === 'Editor').save; await order(`go ${id('Editor')},${id('Mixed')},${id('Streamer')}`); now = sizes(); assert.deepEqual(print(), first);
   const twin = join(box, 'Editor', 'two.dll'), room = p => Math.ceil(p / 4096) * 4096, freed = Object.keys(was).filter(p => p !== twin && !p.includes('elsewhere')).reduce((n, p) => n + room(was[p]) - room(now[p]), 0), said = last.items.reduce((n, i) => n + i.got, 0), real = last.items.find(i => i.name === 'Editor').got;
-  console.log({ freedMB: freed / 1e6, saidMB: said / 1e6, guessedMB: guess / 1e6, seconds: last.secs }); assert.equal(said, freed); assert.ok(freed > 40e6); assert.ok(Math.abs(guess - real) / real < .15, `guessed ${guess}, was ${real}`); assert.equal(last.busy, 0); assert.equal(last.failed, 0);
+  console.log({ freedMB: freed / 1e6, saidMB: said / 1e6, guessedMB: guess / 1e6, seconds: last.secs }); assert.equal(said, freed); assert.ok(freed > 40e6); assert.ok(Math.abs(guess - real) / real < .15, `guessed ${guess}, was ${real}`); assert.equal(last.busy, 0); assert.equal(last.failed, 0); assert.ok(last.proved > 50, String(last.proved)); assert.equal(last.wrong, 0);
 });
 
 test('photos, drivers, browser data, new files and games that stream are not touched', () => {
-  for (const n of ['noise.bin', 'photo.jpg', 'driver.sys', 'state.vscdb', 'User Data\\history', 'fresh.txt']) { const p = join(box, 'Mixed', n); assert.equal(now[p], statSync(p).size, n); } for (const n of ['dstorage.dll', 'world.dat']) { const p = join(box, 'Streamer', n); assert.equal(now[p], statSync(p).size, n); }
+  for (const n of ['noise.bin', 'photo.jpg', 'driver.sys', 'state.vscdb', 'User Data\\history', 'fresh.txt', 'little.txt']) { const p = join(box, 'Mixed', n); assert.equal(now[p], statSync(p).size, n); } for (const n of ['dstorage.dll', 'world.dat']) { const p = join(box, 'Streamer', n); assert.equal(now[p], statSync(p).size, n); }
   assert.ok(now[join(box, 'Mixed', 'text.txt')] < 1e6); assert.ok(now[join(box, 'Editor', 'readonly.dll')] < 2e5); assert.ok(now[join(box, 'Editor', 'ünïcode', '日本語 नमस्ते.txt')] < 2e5);
 });
 

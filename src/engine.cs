@@ -49,6 +49,9 @@ static class Win {
   public static int Squeeze(string p) { var h = Hold(p); if (h == None) return 32; try { var how = new Wof { Algorithm = 2 }; return WofSetFileDataLocation(h, 2, ref how, 8); } finally { CloseHandle(h); } }
   public static unsafe bool PutBack(string p) { var h = Hold(p); if (h == None) return false; try { int got; return DeviceIoControl(h, 0x90314, IntPtr.Zero, 0, IntPtr.Zero, 0, out got, null); } finally { CloseHandle(h); } }
 
+  [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint how);
+  public static void Awake(bool on) { SetThreadExecutionState(on ? 0x80000001 : 0x80000000); } // no falling asleep half way
+
   // Reads a folder's list, sizes and all, without opening the files in it. Opening each one wakes the virus scanner: 40 times slower.
   public struct Entry { public string Name; public long Written, Size, Takes, Id; public uint Attr; }
   public static unsafe List<Entry> List(string d) {
@@ -118,34 +121,52 @@ class Engine {
   }
 
   static int Hands { get { return Math.Max(2, Math.Min(8, Environment.ProcessorCount / 2)); } }
-  static void Share<T>(IEnumerable<T> list, Action<T> work) { var q = new ConcurrentQueue<T>(list); var all = Enumerable.Range(0, Hands).Select(i => new Thread(() => { T x; while (q.TryDequeue(out x)) work(x); }) { IsBackground = true }).ToArray(); foreach (var t in all) t.Start(); foreach (var t in all) t.Join(); }
+  static Thread[] Hire(int n, ThreadStart work) { var all = Enumerable.Range(0, n).Select(i => new Thread(work) { IsBackground = true }).ToArray(); foreach (var t in all) t.Start(); return all; }
+  static void Share<T>(IEnumerable<T> list, Action<T> work) { var q = new ConcurrentQueue<T>(list); foreach (var t in Hire(Hands, () => { T x; while (q.TryDequeue(out x)) work(x); })) t.Join(); }
 
   public void Look(IEnumerable<string> only) {
     Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find();
-    List<Item> list; lock (Items) list = Items.ToList(); Share(list, Weigh); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = "";
+    List<Item> list; lock (Items) list = Items.ToList(); Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = "";
   }
 
-  void Weigh(Item it) {
-    if (Stop) return; Now = it.Name; var files = new List<KeyValuePair<string, long>>(); var q = new Stack<string>(it.Roots); long size = 0, done = 0; // In AppData, programs and their notes lie side by side: what changed this week will change again.
-    bool mixed = it.Roots.Any(x => (Inside(x, Local) || Inside(x, Roam)) && !Inside(x, Path.Combine(Local, "Programs"))) && it.Kind == "app"; var fresh = DateTime.UtcNow.AddHours(mixed ? -168 : -1).ToFileTimeUtc();
-    while (q.Count > 0 && !Stop) { var d = q.Pop(); foreach (var f in Win.List(d)) {
-        const uint Link = 0x400, Folder = 0x10, Away = 0x1000 | 0x40000 | 0x400000, Sparse = 0x200, Secret = 0x4000, Old = 0x800; if ((f.Attr & (Link | Away)) != 0) continue; var p = d + "\\" + f.Name;
-        if ((f.Attr & Folder) != 0) { if (!NeverIn.Contains(f.Name) && !roots.Contains(p)) q.Push(p); continue; }
-        Interlocked.Increment(ref Seen); if (f.Name.StartsWith("dstorage", StringComparison.OrdinalIgnoreCase)) it.Streams = true;
-        // Room is handed out in steps of 4 KB, so very small files have next to nothing to give.
-        if (f.Size <= 8192 || (f.Attr & (Sparse | Secret | Old)) != 0 || f.Written > fresh || Leave.Contains(Ext(f.Name))) continue;
-        // A file can have several names (conda does this a lot). It takes up room once, so it counts once.
-        if (!twins.TryAdd((ulong)f.Id ^ (ulong)char.ToUpperInvariant(d[0]) << 56, 1)) continue;
-        long full = Win.Round(f.Size), real = f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
-        if (real < full) { done += full - real; it.Done = done; it.Kept += real; files.Add(new KeyValuePair<string, long>(p, -full)); } else { size += full; it.Size = size; files.Add(new KeyValuePair<string, long>(p, full)); } } }
-    it.Files = files; it.Save = Guess(files, size); if (it.Streams) it.Why = "It streams straight from the SSD to the graphics card. Squeezed, it would stutter.";
+  // All threads take folders from one pile, so a program with 100,000 files does not keep one of them busy while the others wait.
+  sealed class Walk { public Item It; public long Fresh; public int Open, Tried; public double Rest; public bool Closed; public List<KeyValuePair<string, long>> Files = new List<KeyValuePair<string, long>>(); }
+  int folders;
+  void Weigh(IEnumerable<Item> list) {
+    var pile = new ConcurrentStack<KeyValuePair<Walk, string>>(); var pieces = new ConcurrentQueue<Piece>(); var all = new List<Walk>(); folders = 0;
+    foreach (var it in list.Reverse()) { // In AppData, programs and their notes lie side by side: what changed this week will change again.
+      bool mixed = it.Roots.Any(x => (Inside(x, Local) || Inside(x, Roam)) && !Inside(x, Path.Combine(Local, "Programs"))) && it.Kind == "app"; var w = new Walk { It = it, Open = it.Roots.Count, Fresh = DateTime.UtcNow.AddHours(mixed ? -168 : -1).ToFileTimeUtc() }; folders += w.Open; all.Add(w); foreach (var r in it.Roots) pile.Push(new KeyValuePair<Walk, string>(w, r)); }
+    int hired = 0; var crew = Hire(Math.Max(4, Math.Min(16, Environment.ProcessorCount)), () => { bool taster = Interlocked.Increment(ref hired) % 3 == 0; KeyValuePair<Walk, string> x; Piece p; while (true) { if (taster && pieces.TryDequeue(out p)) { if (!Stop) Taste(p); continue; } if (!pile.TryPop(out x)) { if (pieces.TryDequeue(out p)) { if (!Stop) Taste(p); continue; } if (Thread.VolatileRead(ref folders) == 0) return; Thread.Sleep(1); continue; } var w = x.Key; if (!Stop) Read(w, x.Value, pile);
+      if (Interlocked.Decrement(ref w.Open) == 0) { var it = w.It; it.Files = w.Files; foreach (var one in Pick(w)) pieces.Enqueue(one); if (it.Streams) it.Why = "It streams straight from the SSD to the graphics card. Squeezed, it would stutter."; } Interlocked.Decrement(ref folders); } });
+    // The virus scanner can take many seconds over one huge file. Its piece is then left out of the estimate.
+    while (Thread.VolatileRead(ref folders) > 0) Thread.Sleep(20); var until = DateTime.UtcNow.AddSeconds(5); foreach (var t in crew) t.Join(Math.Max(0, (int)(until - DateTime.UtcNow).TotalMilliseconds));
+    double rest = 0; int tried = 0; foreach (var w in all) lock (w) { w.Closed = true; rest += w.Rest; tried += w.Tried; } foreach (var w in all) if (w.Tried == 0 && w.It.Size > 0 && tried > 0) w.It.Save = (long)(w.It.Size * (1 - rest / tried));
+  }
+  // Files under 64 KB are two thirds of all files and hold 3% of the room: not worth the wait. Those already squeezed count, so that they can be put back.
+  const long Least = 65536;
+  void Read(Walk w, string d, ConcurrentStack<KeyValuePair<Walk, string>> pile) {
+    var it = w.It; Now = it.Name; var found = new List<KeyValuePair<string, long>>(); long size = 0, done = 0, held = 0; int seen = 0;
+    foreach (var f in Win.List(d)) {
+      const uint Link = 0x400, Folder = 0x10, Away = 0x1000 | 0x40000 | 0x400000, Sparse = 0x200, Secret = 0x4000, Old = 0x800; if ((f.Attr & (Link | Away)) != 0) continue;
+      if ((f.Attr & Folder) != 0) { var p2 = d + "\\" + f.Name; if (!NeverIn.Contains(f.Name) && !roots.Contains(p2)) { Interlocked.Increment(ref w.Open); Interlocked.Increment(ref folders); pile.Push(new KeyValuePair<Walk, string>(w, p2)); } continue; }
+      seen++; if (f.Name.StartsWith("dstorage", StringComparison.OrdinalIgnoreCase)) it.Streams = true;
+      if (f.Size <= 8192 || f.Size < Least && f.Takes >= f.Size || (f.Attr & (Sparse | Secret | Old)) != 0 || f.Written > w.Fresh || Leave.Contains(Ext(f.Name))) continue;
+      // A file can have several names (conda does this a lot). It takes up room once, so it counts once.
+      if (!twins.TryAdd((ulong)f.Id ^ (ulong)char.ToUpperInvariant(d[0]) << 56, 1)) continue;
+      var p = d + "\\" + f.Name; long full = Win.Round(f.Size), real = f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
+      if (real < full) { done += full - real; held += real; found.Add(new KeyValuePair<string, long>(p, -full)); } else if (f.Size >= Least) { size += full; found.Add(new KeyValuePair<string, long>(p, full)); } }
+    Interlocked.Add(ref Seen, seen); if (found.Count > 0) lock (w) { w.Files.AddRange(found); it.Size += size; it.Done += done; it.Kept += held; }
   }
 
-  // Tries up to 20 pieces of 64 KB, picked so that every byte has the same chance.
-  static long Guess(List<KeyValuePair<string, long>> files, long size) {
-    if (size == 0) return 0; const int Piece = 65536; int tries = (int)Math.Min(20, 1 + size / 262144); var r = new Random(7); var at = Enumerable.Range(0, tries).Select(i => (long)((i + r.NextDouble()) * size / tries)).ToArray(); int k = 0; long seen = 0; double left = 0; int n = 0; var b = new byte[Piece];
-    foreach (var f in files) { if (f.Value <= 0) continue; long start = seen; seen += f.Value; for (; k < tries && at[k] < seen; k++) try { using (var s = new FileStream(f.Key, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) { s.Position = Math.Max(0, Math.Min(at[k] - start, s.Length - Piece)) / 8192 * 8192; int got = 0, c; while (got < Piece && (c = s.Read(b, got, Piece - got)) > 0) got += c; if (got > 0) { double part = (double)Win.Try(b, got) / got; left += Math.Min(1, (double)Win.Round((long)(f.Value * part)) / f.Value); n++; } } } catch { } if (k >= tries) break; }
-    return n == 0 ? 0 : (long)(size * (1 - left / n));
+  // What would it save? Up to 20 pieces of 64 KB are tried in memory, picked so that every byte has the same chance.
+  sealed class Piece { public Walk Of; public string Path; public long Full, At; }
+  static IEnumerable<Piece> Pick(Walk w) {
+    long size = w.It.Size, seen = 0; int tries = size == 0 ? 0 : (int)Math.Min(20, 1 + size / 262144), k = 0; var r = new Random(7); var at = Enumerable.Range(0, tries).Select(i => (long)((i + r.NextDouble()) * size / tries)).ToArray();
+    foreach (var f in w.Files) { if (f.Value <= 0) continue; long start = seen; seen += f.Value; for (; k < tries && at[k] < seen; k++) yield return new Piece { Of = w, Path = f.Key, Full = f.Value, At = at[k] - start }; if (k >= tries) yield break; }
+  }
+  static void Taste(Piece p) {
+    const int Room = 65536; double part; try { using (var s = new FileStream(p.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) { var b = new byte[Room]; s.Position = Math.Max(0, Math.Min(p.At, s.Length - Room)) / 8192 * 8192; int got = 0, c; while (got < Room && (c = s.Read(b, got, Room - got)) > 0) got += c; if (got == 0) return; part = Math.Min(1, (double)Win.Round((long)(p.Full * (double)Win.Try(b, got) / got)) / p.Full); } } catch { return; }
+    var w = p.Of; lock (w) if (!w.Closed) { w.Rest += part; w.Tried++; w.It.Save = (long)(w.It.Size * (1 - w.Rest / w.Tried)); }
   }
 
   static long Free(string p) { try { return new DriveInfo(p.Substring(0, 1)).AvailableFreeSpace; } catch { return 0; } }
@@ -153,22 +174,29 @@ class Engine {
   // Seconds still to go: small files cost time each, big ones by size, and the pace so far says how fast this computer is.
   long todo, over; static long Cost(long bytes) { return 6000 + Math.Abs(bytes) / 300; }
   public int Left { get { double took = (DateTime.UtcNow - Began).TotalSeconds; long o = Interlocked.Read(ref over); return Phase != "work" && Phase != "back" || took < 5 || o == 0 ? -1 : (int)(took * (todo - o) / o); } }
-  sealed class Job { public Item It; public int Left; public ConcurrentBag<KeyValuePair<string, long>> Kept = new ConcurrentBag<KeyValuePair<string, long>>(); }
+  sealed class Job { public Item It; public int Left; public double Worth; public ConcurrentBag<KeyValuePair<string, long>> Kept = new ConcurrentBag<KeyValuePair<string, long>>(); }
 
-  // The biggest files of all programs go first. A few hundred of them hold about half of the gain, so whoever stops early keeps most of it.
+  // What gives most goes first, whichever program it is in: 5% of the files hold 86% of the bytes, so most of the room comes early.
   public void Work(HashSet<int> ids, bool back) {
     Stop = false; Failed = Busy = 0; todo = over = 0; Began = DateTime.UtcNow; Phase = back ? "back" : "work"; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).ToList(); var all = new List<KeyValuePair<Job, KeyValuePair<string, long>>>();
-    foreach (var it in list) { it.Got = it.Worked = 0; var job = new Job { It = it }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
-    Share(all.OrderByDescending(x => Math.Abs(x.Value.Value)), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = Guess(it.Files, it.Size); it.State = Stop ? "" : "done"; } });
-    Ended = DateTime.UtcNow; Now = ""; Phase = "done";
+    lock (Items) foreach (var it in Items) it.Got = it.Worked = 0; foreach (var it in list) { var job = new Job { It = it, Worth = back ? it.Done / Math.Max(1.0, it.Done + it.Kept) : it.Save / Math.Max(1.0, it.Size) }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
+    // Trust, but check: 200 files, spread over everything, are read in full before and after.
+    proofs.Clear(); Proved = Wrong = 0; if (!back) { var some = all.Where(x => x.Value.Value <= 16 << 20).ToList(); for (int i = 0; i < 200 && i < some.Count; i++) proofs.Add(some[(int)((long)i * some.Count / Math.Min(200, some.Count))].Value.Key); }
+    Win.Awake(true); Share(all.OrderByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
+    Win.Awake(false); Ended = DateTime.UtcNow; Now = ""; Phase = "done";
   }
+  readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong;
+  // A file's contents as one number, and when it was last written to: if its owner wrote to it in between, there is nothing to compare.
+  static string Print(string p) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16)) using (var h = System.Security.Cryptography.SHA256.Create()) return File.GetLastWriteTimeUtc(p).Ticks + " " + BitConverter.ToString(h.ComputeHash(s)); } catch { return null; } }
   void One(Job job, KeyValuePair<string, long> f, bool back) {
     var it = job.It; var kept = job.Kept; if (Stop) { kept.Add(f); return; } long full = Math.Abs(f.Value), was = Win.OnDisk(f.Key); if (was < 0) return; // gone since we looked: an update, or removed by its owner
     // Windows writes the new copy before it lets go of the old one, so leave the drive some air.
     if (Free(f.Key) < (back ? full - was : full) + (256L << 20)) { Interlocked.Increment(ref Failed); kept.Add(f); return; }
-    int no = back ? (Win.PutBack(f.Key) ? 0 : 1) : Win.Squeeze(f.Key); long now = Win.OnDisk(f.Key); if (now < 0) return; bool small = now < full, same = no != 0 && no != Win.NoGain; if (same) Interlocked.Increment(ref Busy);
+    string first = !back && proofs.Contains(f.Key) ? Print(f.Key) : null; int no = back ? (Win.PutBack(f.Key) ? 0 : 1) : Win.Squeeze(f.Key);
+    if (first != null && no == 0) { var then = Print(f.Key); if (then == first) Interlocked.Increment(ref Proved); else if (then != null && then.Split(' ')[0] == first.Split(' ')[0]) { Interlocked.Increment(ref Wrong); Win.PutBack(f.Key); Stop = true; } }
+    long now = Win.OnDisk(f.Key); if (now < 0) return; bool small = now < full, same = no != 0 && no != Win.NoGain; if (same) Interlocked.Increment(ref Busy);
     lock (it) { it.Got += was - now; it.Worked += full; it.Done = Math.Max(0, it.Done + was - now); if (back) { it.Kept += (small ? now : 0) - was; if (!small) it.Size += full; } else if (!same) { it.Kept += now; it.Size = Math.Max(0, it.Size - full); } } if (small || same || back) kept.Add(new KeyValuePair<string, long>(f.Key, small ? -full : full));
   }
 
-  public string AddFolder(string p) { var no = Refuse(p); if (no != null) return no; int before = Items.Count; Add(p, "mine"); if (Items.Count == before) return "That one is already on the board."; var it = Items[before]; Phase = "look"; Weigh(it); Phase = "ready"; Now = ""; if (it.Size + it.Done < 1 << 20) { lock (Items) Items.Remove(it); return "Nothing in there gets smaller. Photos, videos and zip files already are."; } return null; }
+  public string AddFolder(string p) { var no = Refuse(p); if (no != null) return no; int before = Items.Count; Add(p, "mine"); if (Items.Count == before) return "That one is already on the board."; var it = Items[before]; Phase = "look"; Weigh(new[] { it }); Phase = "ready"; Now = ""; if (it.Size + it.Done < 1 << 20) { lock (Items) Items.Remove(it); return "Nothing in there gets smaller. Photos, videos and zip files already are."; } return null; }
 }
