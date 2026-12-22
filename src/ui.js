@@ -17,12 +17,13 @@ function draw() {
   const list = groups.map(g => { const v = sum(g.of, room), left = sum(g.of, i => i.size + i.kept); return { id: g.id, name: g.name, v, k: left / v, left, off: s.phase !== 'look' && g.of.every(i => off.has(i.id) || i.why) }; }).filter(i => i.v > 0); view?.show(list, { lines: s.phase !== 'look', text: live ? `${s.drive} ${gb(s.total, 0)}` : 'MADE-UP LAPTOP' });
 }
 
+const time = () => s.left < 0 ? '' : s.left < 55 ? 'Less than a minute left. ' : `About ${s.left < 90 ? 'a minute' : s.left < 5400 ? Math.round(s.left / 60) + ' minutes' : Math.round(s.left / 3600) + ' hours'} left. `;
 function tell(next) {
   const first = !s, was = s?.phase; s = next; if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
   if (s.note && s.note !== asked) note(asked = s.note); else if (!s.note) asked = ''; draw(); const save = sum(picked(), i => i.save), got = sum(s.items, i => i.got), plus = $('plus'), where = live ? 'This SSD' : 'This made-up laptop'; 
   if (s.phase === 'look') { const so = sum(s.items.filter(can), i => i.save); say(so > 5e7 ? `${gb(so)} found so far` : 'Looking for the SSD you already own', live ? `${s.seen.toLocaleString('en')} files so far${s.now ? `, now ${s.now}` : ''}. Nothing is being changed.` : 'A made-up laptop, to show how it goes.'); plus.textContent = ''; label('Looking', false); only(); }
-  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, s.now ? `Squeezing ${s.now}. You can keep using your computer.` : ''); plus.textContent = '+' + gb(got); label('Stop'); only(); }
-  else if (s.phase === 'back') { say('Putting everything back', s.now); plus.textContent = gb(Math.abs(got)); label('Stop'); only(); }
+  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${time()}The biggest files go first, so you can stop at any time and keep most of it. Your programs stay usable.`); plus.textContent = '+' + gb(got); label('Stop'); only(); }
+  else if (s.phase === 'back') { say('Putting everything back', `${time()}${s.now ? `Now ${s.now}.` : ''}`); plus.textContent = gb(Math.abs(got)); label('Stop'); only(); }
   else {
     const done = sum(s.items, i => i.done), freed = s.phase === 'done' && got > 0; const left = s.busy + s.failed;
     if (freed) { say(`You just downloaded ${gb(got)} of SSD`, `Files deleted: 0. ${live ? `${s.drive} now has` : 'The made-up laptop now has'} ${gb(s.free)} free.${left ? ` ${left.toLocaleString('en')} ${left === 1 ? 'file was' : 'files were'} in use or out of reach and stayed as they were.` : ''}`); plus.textContent = '+' + gb(got); }

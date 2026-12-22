@@ -150,17 +150,24 @@ class Engine {
 
   static long Free(string p) { try { return new DriveInfo(p.Substring(0, 1)).AvailableFreeSpace; } catch { return 0; } }
 
+  // Seconds still to go: small files cost time each, big ones by size, and the pace so far says how fast this computer is.
+  long todo, over; static long Cost(long bytes) { return 6000 + Math.Abs(bytes) / 300; }
+  public int Left { get { double took = (DateTime.UtcNow - Began).TotalSeconds; long o = Interlocked.Read(ref over); return Phase != "work" && Phase != "back" || took < 5 || o == 0 ? -1 : (int)(took * (todo - o) / o); } }
+  sealed class Job { public Item It; public int Left; public ConcurrentBag<KeyValuePair<string, long>> Kept = new ConcurrentBag<KeyValuePair<string, long>>(); }
+
+  // The biggest files of all programs go first. A few hundred of them hold about half of the gain, so whoever stops early keeps most of it.
   public void Work(HashSet<int> ids, bool back) {
-    Phase = back ? "back" : "work"; Stop = false; Failed = Busy = 0; Began = DateTime.UtcNow; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).OrderByDescending(i => back ? i.Done : i.Save).ToList();
-    foreach (var it in list) { it.Got = it.Worked = 0; it.State = "wait"; }
-    foreach (var it in list) { if (Stop) break; it.State = "now"; Now = it.Name; var kept = new ConcurrentBag<KeyValuePair<string, long>>(); var todo = it.Files.Where(f => back ? f.Value < 0 : f.Value > 0).OrderByDescending(f => Math.Abs(f.Value)).ToList(); foreach (var f in it.Files.Where(f => back ? f.Value > 0 : f.Value < 0)) kept.Add(f);
-      Share(todo, f => { if (Stop) { kept.Add(f); return; } long full = Math.Abs(f.Value), was = Win.OnDisk(f.Key); if (was < 0) return; // gone since we looked: an update, or removed by its owner
-          // Windows writes the new copy before it lets go of the old one, so leave the drive some air.
-          if (Free(f.Key) < (back ? full - was : full) + (256L << 20)) { Interlocked.Increment(ref Failed); kept.Add(f); return; }
-          int no = back ? (Win.PutBack(f.Key) ? 0 : 1) : Win.Squeeze(f.Key); long now = Win.OnDisk(f.Key); if (now < 0) return; bool small = now < full, same = no != 0 && no != Win.NoGain; if (same) Interlocked.Increment(ref Busy);
-          lock (it) { it.Got += was - now; it.Worked += full; it.Done = Math.Max(0, it.Done + was - now); if (back) { it.Kept += (small ? now : 0) - was; if (!small) it.Size += full; } else if (!same) { it.Kept += now; it.Size = Math.Max(0, it.Size - full); } } if (small || same || back) kept.Add(new KeyValuePair<string, long>(f.Key, small ? -full : full)); });
-      it.Files = kept.ToList(); it.Save = Guess(it.Files, it.Size); it.State = Stop ? "" : "done"; }
-    foreach (var it in list) if (it.State == "wait") it.State = ""; Ended = DateTime.UtcNow; Now = ""; Phase = "done";
+    Stop = false; Failed = Busy = 0; todo = over = 0; Began = DateTime.UtcNow; Phase = back ? "back" : "work"; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).ToList(); var all = new List<KeyValuePair<Job, KeyValuePair<string, long>>>();
+    foreach (var it in list) { it.Got = it.Worked = 0; var job = new Job { It = it }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
+    Share(all.OrderByDescending(x => Math.Abs(x.Value.Value)), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = Guess(it.Files, it.Size); it.State = Stop ? "" : "done"; } });
+    Ended = DateTime.UtcNow; Now = ""; Phase = "done";
+  }
+  void One(Job job, KeyValuePair<string, long> f, bool back) {
+    var it = job.It; var kept = job.Kept; if (Stop) { kept.Add(f); return; } long full = Math.Abs(f.Value), was = Win.OnDisk(f.Key); if (was < 0) return; // gone since we looked: an update, or removed by its owner
+    // Windows writes the new copy before it lets go of the old one, so leave the drive some air.
+    if (Free(f.Key) < (back ? full - was : full) + (256L << 20)) { Interlocked.Increment(ref Failed); kept.Add(f); return; }
+    int no = back ? (Win.PutBack(f.Key) ? 0 : 1) : Win.Squeeze(f.Key); long now = Win.OnDisk(f.Key); if (now < 0) return; bool small = now < full, same = no != 0 && no != Win.NoGain; if (same) Interlocked.Increment(ref Busy);
+    lock (it) { it.Got += was - now; it.Worked += full; it.Done = Math.Max(0, it.Done + was - now); if (back) { it.Kept += (small ? now : 0) - was; if (!small) it.Size += full; } else if (!same) { it.Kept += now; it.Size = Math.Max(0, it.Size - full); } } if (small || same || back) kept.Add(new KeyValuePair<string, long>(f.Key, small ? -full : full));
   }
 
   public string AddFolder(string p) { var no = Refuse(p); if (no != null) return no; int before = Items.Count; Add(p, "mine"); if (Items.Count == before) return "That one is already on the board."; var it = Items[before]; Phase = "look"; Weigh(it); Phase = "ready"; Now = ""; if (it.Size + it.Done < 1 << 20) { lock (Items) Items.Remove(it); return "Nothing in there gets smaller. Photos, videos and zip files already are."; } return null; }
