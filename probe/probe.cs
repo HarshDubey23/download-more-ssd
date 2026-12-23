@@ -4,6 +4,8 @@ static unsafe class P {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool DeviceIoControl(IntPtr h, uint c, byte* a, int al, byte* b, int bl, out int got, IntPtr o);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileExW(string a, string b, uint f);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr FindFirstFileNameW(string p, uint f, ref uint n, System.Text.StringBuilder to);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool FindNextFileNameW(IntPtr h, ref uint n, System.Text.StringBuilder to);
   const uint Backup = 0x02000000, Raw = 0x00200000;
   static string Try(string p, uint access, uint flags, uint code, byte[] send, int room) {
     var h = CreateFileW(p, access, 7, IntPtr.Zero, 3, flags, IntPtr.Zero); if (h == (IntPtr)(-1)) return "open " + Marshal.GetLastWin32Error();
@@ -16,4 +18,9 @@ static unsafe class P {
     if (a[0] == "back") r = "plain " + Try(p, 0x80, Backup, 0x90314, null, 0) + "; raw " + Try(p, 0x80, Backup | Raw, 0x90314, null, 0);
     if (a[0] == "move") r = MoveFileExW(p, a[2], 9) ? "ok" : "error " + Marshal.GetLastWin32Error();
     if (a[0] == "replace") try { File.Replace(p, a[2], null, true); r = "ok"; } catch (Exception e) { r = e.HResult.ToString("x8") + " " + e.Message; }
+    if (a[0] == "stream") { var h = CreateFileW(p + ":WofCompressedData", uint.Parse(a[2]) == 0 ? 0x40000000u : 0x100u, 7, IntPtr.Zero, 4, Backup, IntPtr.Zero); r = h == (IntPtr)(-1) ? "error " + Marshal.GetLastWin32Error() : "ok"; CloseHandle(h); }
+    if (a[0] == "trunc") foreach (uint how in new uint[] { 5, 2 }) { var h = CreateFileW(p, 0x40000000, 0, IntPtr.Zero, how, 0, IntPtr.Zero); r += " how " + how + (h == (IntPtr)(-1) ? " error " + Marshal.GetLastWin32Error() : " ok"); if (h != (IntPtr)(-1)) { CloseHandle(h); break; } }
+    if (a[0] == "names") { uint n = 1000; var t = new System.Text.StringBuilder(1000); var h = FindFirstFileNameW(p, 0, ref n, t); if (h == (IntPtr)(-1)) r = "error " + Marshal.GetLastWin32Error(); else do { r += t + " "; n = 1000; } while (FindNextFileNameW(h, ref n, t)); }
+    if (a[0] == "write") try { File.WriteAllBytes(p, File.ReadAllBytes(a[2])); r = "ok"; } catch (Exception e) { r = e.HResult.ToString("x8") + " " + e.Message; }
+    if (a[0] == "acl") try { r = File.GetAccessControl(p).GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access); } catch (Exception e) { r = e.HResult.ToString("x8"); }
     Console.WriteLine("  " + a[0] + " " + Path.GetFileName(p) + ": " + r); } }
