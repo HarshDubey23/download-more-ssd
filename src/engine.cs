@@ -72,6 +72,9 @@ static class Win {
   }
   // The drive itself, to read from only. Needs an administrator.
   public static FileStream Raw(string drive) { var h = CreateFileW(@"\\.\" + drive, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h == None) throw new IOException("The drive cannot be read."); return new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(h, true), FileAccess.Read, 1); }
+  // What Windows still holds in memory is not on the drive yet, and reading the drive itself would miss it. So Windows has to write it down first.
+  [DllImport("kernel32.dll")] static extern bool FlushFileBuffers(IntPtr h);
+  public static void Flush(string drive) { var h = CreateFileW(@"\\.\" + drive, 0x40000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h != None) try { FlushFileBuffers(h); } finally { CloseHandle(h); } }
   // How long a line of its table is, how big a cluster, and how long the table.
   public static unsafe long[] Volume(string drive) { var h = CreateFileW(@"\\.\" + drive, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h == None) return null; try { var b = stackalloc byte[128]; int got; return DeviceIoControl(h, 0x90064, IntPtr.Zero, 0, (IntPtr)b, 128, out got, null) && got >= 96 ? new long[] { *(int*)(b + 48), *(int*)(b + 44), *(long*)(b + 56) } : null; } finally { CloseHandle(h); } }
 
@@ -152,10 +155,16 @@ class Engine {
   static void Share<T>(IEnumerable<T> list, Action<T> work) { var all = list.ToArray(); int head = 0, tail = all.Length, hired = 0; foreach (var t in Hire(Hands, () => { bool small = Interlocked.Increment(ref hired) % 4 == 0; while (true) { T x; lock (all) { if (head >= tail) return; x = all[small ? --tail : head++]; } work(x); } })) t.Join(); }
 
   public void Look(IEnumerable<string> only) {
-    Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); lock (maps) maps.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find();
+    Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); lock (maps) maps.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find(); cut = Cut; if (cut != null) foreach (var p in cut) Add(p, "mine");
     List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x != null) foreach (var p in x.Torn()) { int was = Win.Mend(p); if (was == 1) Mended++; else if (was == 2) { Broken++; BrokenAt = p; } } }
-    Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = "";
+    Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = ""; if (!Stop && Broken == 0 && cut != null && There(cut)) Cut = null; cut = null;
   }
+  // The folders being squeezed are written down while it works. If they are still there at the next look, the power went out, and every file in them is checked,
+  // even if the table of the drive says that nothing is wrong.
+  static bool There(IEnumerable<string> all) { return all.All(p => Directory.Exists(Path.GetPathRoot(p))); } // or was the drive pulled out?
+  string[] cut; const string Place = @"SOFTWARE\DownloadMoreSSD";
+  static string[] Cut { get { try { using (var k = Registry.LocalMachine.OpenSubKey(Place)) return k == null ? null : k.GetValue("Working") as string[]; } catch { return null; } }
+    set { try { if (value == null) Registry.LocalMachine.DeleteSubKey(Place, false); else using (var k = Registry.LocalMachine.CreateSubKey(Place)) { k.SetValue("Working", value); k.Flush(); } } catch { } } }
 
   // One index for each drive, made when it is first needed. After squeezing it is out of date and made again.
   readonly Dictionary<string, Index> maps = new Dictionary<string, Index>(StringComparer.OrdinalIgnoreCase); Index walked; int walking;
@@ -194,6 +203,7 @@ class Engine {
       // A file can have several names (conda does this a lot). It takes up room once, so it counts once.
       if (!twins.TryAdd((ulong)f.Id ^ (ulong)char.ToUpperInvariant(d[0]) << 56, 1)) continue;
       var p = d + "\\" + f.Name; long full = Win.Round(f.Size), real = f.Real >= 0 ? Math.Min(full, Win.Round(f.Real)) : f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
+      if (cut != null && f.Size >= Least) { int was = Win.Mend(p); if (was == 1) { Interlocked.Increment(ref Mended); real = full; } else if (was == 2) { Interlocked.Increment(ref Broken); BrokenAt = p; continue; } }
       if (real < full) { done += full - real; held += real; found.Add(new KeyValuePair<string, long>(p, -full)); } else if (f.Size >= Least) { size += full; found.Add(new KeyValuePair<string, long>(p, full)); } }
     Interlocked.Add(ref Seen, seen); if (found.Count > 0) lock (w) { w.Files.AddRange(found); it.Size += size; it.Done += done; it.Kept += held; }
   }
@@ -224,8 +234,8 @@ class Engine {
     lock (Items) foreach (var it in Items) it.Got = it.Worked = 0; foreach (var it in list) { var job = new Job { It = it, Worth = back ? it.Done / Math.Max(1.0, it.Done + it.Kept) : it.Save / Math.Max(1.0, it.Size) }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
     // Trust, but check: 200 files, spread over everything, go first and are read in full before and after. Or every single one, if that is what you want.
     proofs.Clear(); Proved = Wrong = 0; if (!back) { var some = every ? all : all.Where(x => x.Value.Value <= 16 << 20).ToList(); if (every) proofs.UnionWith(all.Select(x => x.Value.Key)); else for (int i = 0; i < 200 && i < some.Count; i++) proofs.Add(some[(int)((long)i * some.Count / Math.Min(200, some.Count))].Value.Key); }
-    Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
-    lock (maps) maps.Clear(); walked = null; Win.Awake(false); Ended = DateTime.UtcNow; Now = ""; Phase = "done";
+    if (!back) Cut = list.SelectMany(i => i.Roots).ToArray(); Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
+    lock (maps) maps.Clear(); walked = null; Win.Awake(false); if (!back && There(list.SelectMany(i => i.Roots))) Cut = null; Ended = DateTime.UtcNow; Now = ""; Phase = "done";
   }
   readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong, Mended, Broken; public string BrokenAt;
   // A file's contents as one number, and when it was last written to: if its owner wrote to it in between, there is nothing to compare.

@@ -102,13 +102,13 @@ async function listen() {
 document.fonts.load('600 40px Anybody').then(() => document.fonts.ready).then(() => {
   const tall = () => innerWidth < innerHeight * .85, build = () => {
     if (view) { const fresh = $('board').cloneNode(); view.end(); $('board').replaceWith(fresh); view = null; }
-    try { view = board($('board'), { over: (...a) => map.on ? map.over(...a) : over(...a), pick: (id, e) => map.on ? map.pick(id) : pick(id, e), slam, frame: () => tale?.frame(), room: () => { if (tale) return tale.room(); const a = $('hold').getBoundingClientRect(), b = $('board').getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; } }, { short: tall() }); }
+    try { view = board($('board'), { over: (...a) => map.on ? map.over(...a) : over(...a), pick: (id, e) => map.on ? map.pick(id) : pick(id, e), slam, frame: () => tale?.frame(), room: () => { if (tale) return tale.room(); const a = $('hold').getBoundingClientRect(), b = $('board').getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; } }, { short: tall() }); if (tale) view.blank(); }
     catch { $('board').hidden = true; note('This computer cannot draw the SSD, but everything works. See “Choose programs”.'); }
   };
   build(); addEventListener('resize', () => { if (view && view.short !== tall()) { build(); if (s) { group(); tale && !tale.hero ? tale.again() : map.on ? map.again() : draw(); } } }); addEventListener('scroll', () => { if (last[3]) over(null); }, { passive: true });
   map = inside({ $, live, view: () => view, engine: () => engine, state: () => s, say, title, label, only, note, leave: () => { title('Download more SSD', ''); tell(s); } });
   if (live) listen(); else {
     $('read').hidden = false; $('look').className = 'plain'; $('look').textContent = 'Look inside it'; $('more').prepend($('look'));
-    tale = story({ $, view: () => view, note, hero: () => { if (!s) return; map.on ? map.again() : draw(); }, squeezed: () => groups.map(g => { const full = sum(g.of, i => i.full), now = sum(g.of, i => i.full * (1 - i.part)); return { id: 'g' + g.id, name: g.name, v: full, k: now / full, left: now, skin: 'chip' }; }) }); engine = demo(tell);
+    tale = story({ $, view: () => view, note, hero: () => { if (!s) return; map.on ? map.again() : draw(); }, squeezed: () => groups.map(g => { const full = sum(g.of, i => i.full), now = sum(g.of, i => i.full * (1 - i.part)); return { id: 'g' + g.id, name: g.name, v: full, k: now / full, left: now, skin: 'chip' }; }) }); engine = demo(tell); view?.blank();
   } globalThis.more = { view: () => view, state: () => s, off, map: () => map, tale: () => tale };
 });

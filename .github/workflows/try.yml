@@ -2,16 +2,24 @@ name: try
 on: { push: { branches: [inside] } }
 permissions: { contents: read }
 jobs:
-  hard:
+  map:
     strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025, windows-11-arm] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: .\build.cmd
       - run: node --test --test-force-exit --test-timeout=420000 --test-name-pattern="map of" test/hard.mjs
-        if: "!cancelled()"
-      - run: node --test --test-force-exit --test-timeout=420000 --test-name-pattern="power cut|another tool|killed|full drive" test/hard.mjs
-        if: "!cancelled()"
+  cut:
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025, windows-11-arm], part: [1, 2, 3] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env: { ROUNDS: 27 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: .\build.cmd
+      - run: node --test --test-force-exit --test-timeout=900000 --test-name-pattern="${{ matrix.part == 1 && 'power cut|another tool|killed|full drive' || 'power cut' }}" test/hard.mjs

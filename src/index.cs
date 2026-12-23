@@ -25,7 +25,7 @@ sealed unsafe class Index {
   int Write(Pen p, char* s, int n) { if (p.At + n > 1 << 20) { p.Page = new char[1 << 20]; p.At = 0; lock (names) { p.Block = names.Count; names.Add(p.Page); } } for (int i = 0; i < n; i++) p.Page[p.At + i] = s[i]; int at = p.Block << 20 | p.At; p.At += n; return at; }
 
   bool Table() {
-    long[] about = Win.Volume(Root); if (about == null) return false; int line = (int)about[0]; long cluster = about[1]; var runs = Win.Where(Root + @"\$MFT"); if (runs == null || line < 512 || line > 65536) return false;
+    Win.Flush(Root); long[] about = Win.Volume(Root); if (about == null) return false; int line = (int)about[0]; long cluster = about[1]; var runs = Win.Where(Root + @"\$MFT"); if (runs == null || line < 512 || line > 65536) return false;
     long all = Math.Min(about[2], runs.Where((n, i) => i % 2 == 0).Sum() * cluster) / line; if (all < 24 || all > int.MaxValue / 2) return false; Room((int)all);
     var jobs = new ConcurrentQueue<long[]>(); long first = 0; for (int i = 0; i < runs.Count; i += 2) for (long at = 0, n = runs[i] * cluster; at < n; at += Chunk) { jobs.Enqueue(new[] { runs[i + 1] * cluster + at, Math.Min(Chunk, n - at), first }); first += Math.Min(Chunk, n - at); }
     if (cluster % line != 0 && runs.Count > 2 && runs.Where((n, i) => i % 2 == 0).Any(n => n * cluster % line != 0)) return false; // a line cut in two by a gap in the table: too rare to be worth the code
@@ -39,6 +39,7 @@ sealed unsafe class Index {
     // The last two bytes of every 512 are kept elsewhere, so that a half written line shows.
     ushort mark = *(ushort*)(r + fix); for (int i = 1; i < fixes; i++) { var end = (ushort*)(r + i * 512 - 2); if (*end != mark) return; *end = *(ushort*)(r + fix + i * 2); }
     long to = *(long*)(r + 32) & 0xFFFFFFFFFFFF; if (to >= parent.Length) return; if (to != 0) me = (int)to; else if ((*(ushort*)(r + 22) & 2) != 0) attr[me] |= 0x10; // a file with a lot to say goes on in another line
+    if (me == 8) return; // the list of bad places on the drive, which claims to be as big as the drive
     byte* a = r + *(ushort*)(r + 20), stop = r + Math.Min(line, *(int*)(r + 24)); long takes = 0;
     while (a + 24 <= stop) {
       uint what = *(uint*)a; int n = *(int*)(a + 4); if (what == 0xFFFFFFFF || n < 24 || a + n > stop) break; bool main = what == 0x80 && a[9] == 0;
