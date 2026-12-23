@@ -24,7 +24,7 @@ Use those too. They delete things: temporary files, caches, old update files, th
 
 ## How long does it take?
 
-Looking around took between half a minute and a minute and a half on that laptop, depending on what else it was doing. Then what gives most goes first, whichever program it is in. There, 5% of the files hold 86% of the bytes, so most of the room comes early. You always see how much is left and about how long it takes, you can stop at any time, and you can keep using the computer. Files under 64 KB are skipped: they are two thirds of all files and hold 3% of the room.
+The first look around took up to two and a half minutes on that laptop, and about 20 seconds when repeated soon after. Then what gives most goes first, whichever program it is in. There, 5% of the files hold 86% of the bytes, so most of the room comes early. You always see how much is left and about how long it takes, you can stop at any time, and you can keep using the computer. Files under 64 KB are skipped: they are two thirds of all files and hold 3% of the room.
 
 ## What it costs
 
