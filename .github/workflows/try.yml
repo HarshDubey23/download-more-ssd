@@ -1,5 +1,5 @@
 name: try
-on: { push: { branches: [inside] } }
+on: { push: { branches: [inside], paths: ['src/**', 'test/**', '.github/workflows/try.yml'] } }
 permissions: { contents: read }
 jobs:
   map:
