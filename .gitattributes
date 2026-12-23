@@ -1,3 +1,7 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 index.html -diff linguist-generated
+
+# The program is C#; the tests should not decide what language GitHub shows.
+test/** linguist-detectable=false
+index.html linguist-generated
