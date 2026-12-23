@@ -11,6 +11,8 @@ using System.Threading;
 sealed unsafe class Index {
   public readonly string Root; public bool Whole; public int Top, Seen; // Whole: from the table, so with everything in it. Top: the line of the root folder.
   int[] parent, name, made, wrote, start, kids, order; byte[] length; long[] size, room; uint[] attr; bool[] squeezed, held; readonly List<char[]> names = new List<char[]>(); long[] total; int[] files;
+  // A file can have names in several folders. The first is kept with the file, the others here, sorted by folder.
+  struct Other { public int File, Name; public byte Length; } readonly ConcurrentQueue<KeyValuePair<int, Other>> more = new ConcurrentQueue<KeyValuePair<int, Other>>(); int[] where = new int[0]; Other[] others = new Other[0];
   static readonly DateTime Zero = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc); static readonly long ZeroTicks = Zero.ToFileTimeUtc();
   static int Seconds(long t) { return (int)Math.Max(int.MinValue + 1, Math.Min(int.MaxValue, (t - ZeroTicks) / 10000000)); }
   Index(string root) { Root = root.TrimEnd('\\'); }
@@ -47,7 +49,7 @@ sealed unsafe class Index {
       else { byte* c = a + *(ushort*)(a + 20); int long_ = *(int*)(a + 16); if (long_ < 0 || c + long_ > a + n) break;
         if (main) size[me] = long_;
         else if (what == 0x10 && long_ >= 36) { made[me] = Seconds(*(long*)c); wrote[me] = Seconds(*(long*)(c + 8)); attr[me] |= *(uint*)(c + 32) & ~0x10u; }
-        else if (what == 0x30 && long_ >= 66 && c[65] != 2 && length[me] == 0 && 66 + c[64] * 2 <= long_) { long up = *(long*)c & 0xFFFFFFFFFFFF; if (up < parent.Length) { parent[me] = (int)up; name[me] = Write(pen, (char*)(c + 66), c[64]); length[me] = c[64]; } }
+        else if (what == 0x30 && long_ >= 66 && c[65] != 2 && c[64] > 0 && 66 + c[64] * 2 <= long_) { long up = *(long*)c & 0xFFFFFFFFFFFF; if (up > 0 && up < parent.Length) { int at = Write(pen, (char*)(c + 66), c[64]); if (Interlocked.CompareExchange(ref parent[me], (int)up, 0) == 0) { name[me] = at; length[me] = c[64]; } else more.Enqueue(new KeyValuePair<int, Other>((int)up, new Other { File = me, Name = at, Length = c[64] })); } }
         else if (what == 0xC0 && long_ >= 4 && *(uint*)c == 0x80000017) squeezed[me] = true; }
       a += n; }
     if (takes > 0) Interlocked.Add(ref room[me], takes);
@@ -69,10 +71,11 @@ sealed unsafe class Index {
     kids = new int[start[n]]; var next = new int[n]; Array.Copy(start, next, n); for (int i = 0; i < n; i++) if (real(i)) kids[next[parent[i]]++] = i;
     order = new int[kids.Length + 1]; int end = 1; order[0] = Top; for (int i = 0; i < end; i++) for (int k = start[order[i]]; k < start[order[i] + 1]; k++) order[end++] = kids[k]; Array.Resize(ref order, end);
     total = new long[n]; files = new int[n]; for (int i = end - 1; i >= 0; i--) { int me = order[i]; total[me] += room[me]; bool folder = (attr[me] & 0x10) != 0; if (!folder) files[me]++; if (i > 0) { total[parent[me]] += total[me]; files[parent[me]] += files[me]; } } Seen = files[Top];
+    where = more.Select(m => m.Key).ToArray(); others = more.Select(m => m.Value).ToArray(); Array.Sort(where, others);
   }
 
   public long Takes { get { return total[Top]; } }
-  string Name(int i) { return i == Top ? Root : new string(names[name[i] >> 20], name[i] & 0xFFFFF, length[i]); }
+  string Name(int i) { return i == Top ? Root : Text(name[i], length[i]); } string Text(int at, int n) { return new string(names[at >> 20], at & 0xFFFFF, n); }
   public string Path(int i) { var s = new StringBuilder(Name(i)); for (int guard = 0; i != Top && guard < 512; guard++) { i = parent[i]; s.Insert(0, Name(i) + "\\"); } return s.ToString(); }
   bool Real(int i) { return i == Top || i > 0 && i < length.Length && length[i] > 0; }
 
@@ -90,8 +93,10 @@ sealed unsafe class Index {
   // 0x40000 in this table: the file carries a note, like the one some virus scanners put on every program. In a list from Windows the same number means "not here, but in
   // the cloud", and such a file is left alone.
   public List<Win.Entry> List(string d) {
-    int at = Find(d); if (at < 0) return null; var list = new List<Win.Entry>(start[at + 1] - start[at]); for (int k = start[at]; k < start[at + 1]; k++) { int i = kids[k]; var e = new Win.Entry { Name = Name(i), Id = i, Size = size[i], Takes = room[i], Real = room[i], Written = ZeroTicks + wrote[i] * 10000000L, Made = ZeroTicks + made[i] * 10000000L, Attr = attr[i] & ~(squeezed[i] ? 0x40600u : 0x40000u) }; list.Add(e); if ((e.Attr & 0x10) != 0) met[d + "\\" + e.Name] = i; } return list;
+    int at = Find(d); if (at < 0) return null; var list = new List<Win.Entry>(start[at + 1] - start[at]); for (int k = start[at]; k < start[at + 1]; k++) { int i = kids[k]; var e = One(i, Name(i)); list.Add(e); if ((e.Attr & 0x10) != 0) met[d + "\\" + e.Name] = i; }
+    int o = Array.BinarySearch(where, at); while (o > 0 && where[o - 1] == at) o--; for (; o >= 0 && o < where.Length && where[o] == at; o++) list.Add(One(others[o].File, Text(others[o].Name, others[o].Length))); return list;
   }
+  Win.Entry One(int i, string called) { return new Win.Entry { Name = called, Id = i, Size = size[i], Takes = room[i], Real = room[i], Written = ZeroTicks + wrote[i] * 10000000L, Made = ZeroTicks + made[i] * 10000000L, Attr = attr[i] & ~(squeezed[i] ? 0x40600u : 0x40000u) }; }
 
   // What is in this folder, and how much of it is new, or has this in its name?
   sealed class Asked { public string Key; public long[] Hot; public int[] Hits; public bool[] In; }

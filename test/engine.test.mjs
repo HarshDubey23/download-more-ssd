@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { run } from './run.mjs';
 
 const exe = join(import.meta.dirname, '..', 'DownloadMoreSSD.exe'), old = new Date('2024-05-06T07:08:09Z'), wait = ms => new Promise(r => setTimeout(r, ms));
-let box, app, port = 47000 + process.pid % 900, base = `http://127.0.0.1:${port}`, last, live;
+let box, away, app, port = 47000 + process.pid % 900, base = `http://127.0.0.1:${port}`, last, live;
 const put = (name, data) => { const p = join(box, name); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, data); utimesSync(p, old, old); return p; };
 const all = (d = box) => readdirSync(d, { withFileTypes: true, recursive: true }).filter(f => f.isFile()).map(f => join(f.parentPath, f.name)).sort();
 const print = () => Object.fromEntries(all().map(p => [p, createHash('sha256').update(readFileSync(p)).digest('hex') + ' ' + (p.includes('fresh') ? '' : statSync(p).mtimeMs)]));
@@ -27,6 +27,8 @@ before(async () => {
   box = mkdtempSync(join(realpathSync.native(tmpdir()), 'more-ssd-')); mkdirSync(join(box, 'Editor')); copyFileSync(process.execPath, join(box, 'Editor', 'editor.exe')); utimesSync(join(box, 'Editor', 'editor.exe'), old, old);
   const words = 'the quick brown fox jumps over the lazy dog '; for (let i = 0; i < 400; i++) put(`Editor/code/part ${i}.js`, (words + i + '\n').repeat(200 + i * 7));
   put('Editor/ünïcode/日本語 नमस्ते.txt', words.repeat(9000)); const ro = put('Editor/readonly.dll', words.repeat(9000)); chmodSync(ro, 0o444); const twin = put('Editor/one.dll', words.repeat(20000)); linkSync(twin, join(box, 'Editor', 'two.dll'));
+  // pnpm does this: the same file has a second name in a folder far away. Whichever name comes first in the table of the drive, the file belongs to the program too.
+  away = mkdtempSync(join(realpathSync.native(tmpdir()), 'more-far-')); for (let i = 0; i < 8; i++) { const far = join(away, `project ${i}`), here = join(box, 'Editor', `shared ${i}.dll`); mkdirSync(far); if (i % 2) { writeFileSync(join(far, 'x.dll'), words.repeat(9000 + i)); utimesSync(join(far, 'x.dll'), old, old); linkSync(join(far, 'x.dll'), here); } else linkSync(put(`Editor/shared ${i}.dll`, words.repeat(9000 + i)), join(far, 'x.dll')); }
   put('Editor/' + 'deep/'.repeat(50) + 'end.txt', words.repeat(5000));
   // A virus scanner like McAfee hangs a note on every program. In the table of the drive that looks like "this file is in the cloud", but only there.
   const noted = put('Editor/noted.dll', words.repeat(9000)); assert.equal(execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Namespace N -Name E -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSetEaFile(IntPtr h, long[] io, byte[] b, int n);'; $n = [Text.Encoding]::ASCII.GetBytes('TEST.NOTE'); $b = New-Object byte[] 24; $b[5] = 9; $b[6] = 2; $n.CopyTo($b, 8); $b[18] = 1; $f = [IO.File]::Open('${noted}', 'Open', 'ReadWrite'); $r = [N.E]::NtSetEaFile($f.SafeFileHandle.DangerousGetHandle(), (New-Object long[] 2), $b, 24); $f.Close(); $r; (fsutil file queryEA '${noted}') -match 'TEST.NOTE' | Measure-Object | ForEach-Object Count`], { encoding: 'utf8' }).replace(/\s+/g, ' ').trim(), '0 1'); utimesSync(noted, old, old);
@@ -35,7 +37,7 @@ before(async () => {
   execFileSync('cmd', ['/c', 'mklink', '/J', join(box, 'Editor', 'elsewhere'), join(box, 'Streamer')]);
   first = print(); app = spawn(exe, ['--no-admin', '--no-window', '--port', String(port), '--key', 'test', '--folders', box]); app.gone = new Promise(r => app.on('exit', r)); for (let i = 0; ; i++) try { await wait(200); await listen(); break; } catch (e) { if (i > 100) throw e; } await until(s => s.turn === 1);
 });
-after(async () => { live?.abort(); if (app && app.exitCode === null) app.kill(); await wait(300); rmSync(box, { recursive: true, force: true }); });
+after(async () => { live?.abort(); if (app && app.exitCode === null) app.kill(); await wait(300); rmSync(box, { recursive: true, force: true }); rmSync(away, { recursive: true, force: true }); });
 
 test('it finds the programs and leaves out what is too small', () => { assert.deepEqual(last.items.map(i => i.name).sort(), ['Editor', 'Mixed', 'Streamer']); });
 
@@ -47,7 +49,7 @@ test('squeezing keeps every byte, every name and every date, and frees what it s
 
 test('photos, drivers, browser data, new files and games that stream are not touched', () => {
   for (const n of ['noise.bin', 'photo.jpg', 'driver.sys', 'state.vscdb', 'User Data\\history', 'fresh.txt', 'little.txt']) { const p = join(box, 'Mixed', n); assert.equal(now[p], statSync(p).size, n); } for (const n of ['dstorage.dll', 'world.dat']) { const p = join(box, 'Streamer', n); assert.equal(now[p], statSync(p).size, n); }
-  assert.ok(now[join(box, 'Mixed', 'text.txt')] < 1e6); assert.ok(now[join(box, 'Editor', 'readonly.dll')] < 2e5); assert.ok(now[join(box, 'Editor', 'noted.dll')] < 2e5); assert.ok(now[join(box, 'Editor', 'ünïcode', '日本語 नमस्ते.txt')] < 2e5);
+  assert.ok(now[join(box, 'Mixed', 'text.txt')] < 1e6); assert.ok(now[join(box, 'Editor', 'readonly.dll')] < 2e5); assert.ok(now[join(box, 'Editor', 'noted.dll')] < 2e5); for (let i = 0; i < 8; i++) assert.ok(now[join(box, 'Editor', `shared ${i}.dll`)] < 2e5, `shared ${i}`); assert.ok(now[join(box, 'Editor', 'ünïcode', '日本語 नमस्ते.txt')] < 2e5);
 });
 
 test('a squeezed program still runs, and one that is running can be put back later', () => { assert.equal(execFileSync(join(box, 'Editor', 'editor.exe'), ['-p', '6*7'], { encoding: 'utf8' }).trim(), '42'); });
