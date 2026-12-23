@@ -28,6 +28,8 @@ before(async () => {
   const words = 'the quick brown fox jumps over the lazy dog '; for (let i = 0; i < 400; i++) put(`Editor/code/part ${i}.js`, (words + i + '\n').repeat(200 + i * 7));
   put('Editor/ünïcode/日本語 नमस्ते.txt', words.repeat(9000)); const ro = put('Editor/readonly.dll', words.repeat(9000)); chmodSync(ro, 0o444); const twin = put('Editor/one.dll', words.repeat(20000)); linkSync(twin, join(box, 'Editor', 'two.dll'));
   put('Editor/' + 'deep/'.repeat(50) + 'end.txt', words.repeat(5000));
+  // A virus scanner like McAfee hangs a note on every program. In the table of the drive that looks like "this file is in the cloud", but only there.
+  const noted = put('Editor/noted.dll', words.repeat(9000)); assert.equal(execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Namespace N -Name E -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSetEaFile(IntPtr h, long[] io, byte[] b, int n);'; $n = [Text.Encoding]::ASCII.GetBytes('TEST.NOTE'); $b = New-Object byte[] 24; $b[5] = 9; $b[6] = 2; $n.CopyTo($b, 8); $b[18] = 1; $f = [IO.File]::Open('${noted}', 'Open', 'ReadWrite'); $r = [N.E]::NtSetEaFile($f.SafeFileHandle.DangerousGetHandle(), (New-Object long[] 2), $b, 24); $f.Close(); $r; (fsutil file queryEA '${noted}') -match 'TEST.NOTE' | Measure-Object | ForEach-Object Count`], { encoding: 'utf8' }).replace(/\s+/g, ' ').trim(), '0 1'); utimesSync(noted, old, old);
   put('Mixed/noise.bin', randomBytes(3 << 20)); put('Mixed/text.txt', words.repeat(60000)); put('Mixed/photo.jpg', words.repeat(9000)); put('Mixed/driver.sys', words.repeat(9000)); put('Mixed/state.vscdb', words.repeat(9000)); put('Mixed/User Data/history', words.repeat(9000)); put('Mixed/tiny.txt', 'small'); put('Mixed/little.txt', words.repeat(1300)); writeFileSync(join(box, 'Mixed', 'fresh.txt'), words.repeat(9000));
   put('Streamer/dstorage.dll', words.repeat(9000)); put('Streamer/world.dat', words.repeat(60000)); put('Small/a.txt', words);
   execFileSync('cmd', ['/c', 'mklink', '/J', join(box, 'Editor', 'elsewhere'), join(box, 'Streamer')]);
@@ -45,7 +47,7 @@ test('squeezing keeps every byte, every name and every date, and frees what it s
 
 test('photos, drivers, browser data, new files and games that stream are not touched', () => {
   for (const n of ['noise.bin', 'photo.jpg', 'driver.sys', 'state.vscdb', 'User Data\\history', 'fresh.txt', 'little.txt']) { const p = join(box, 'Mixed', n); assert.equal(now[p], statSync(p).size, n); } for (const n of ['dstorage.dll', 'world.dat']) { const p = join(box, 'Streamer', n); assert.equal(now[p], statSync(p).size, n); }
-  assert.ok(now[join(box, 'Mixed', 'text.txt')] < 1e6); assert.ok(now[join(box, 'Editor', 'readonly.dll')] < 2e5); assert.ok(now[join(box, 'Editor', 'ünïcode', '日本語 नमस्ते.txt')] < 2e5);
+  assert.ok(now[join(box, 'Mixed', 'text.txt')] < 1e6); assert.ok(now[join(box, 'Editor', 'readonly.dll')] < 2e5); assert.ok(now[join(box, 'Editor', 'noted.dll')] < 2e5); assert.ok(now[join(box, 'Editor', 'ünïcode', '日本語 नमस्ते.txt')] < 2e5);
 });
 
 test('a squeezed program still runs, and one that is running can be put back later', () => { assert.equal(execFileSync(join(box, 'Editor', 'editor.exe'), ['-p', '6*7'], { encoding: 'utf8' }).trim(), '42'); });

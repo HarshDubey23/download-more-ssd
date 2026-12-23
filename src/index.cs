@@ -87,8 +87,10 @@ sealed unsafe class Index {
     p = p.TrimEnd('\\'); int at; if (p.Equals(Root, StringComparison.OrdinalIgnoreCase)) return Top; if (met.TryGetValue(p, out at)) return at; if (!p.StartsWith(Root + "\\", StringComparison.OrdinalIgnoreCase)) return -1;
     at = Top; foreach (var part in p.Substring(Root.Length + 1).Split('\\')) { int hit = -1; for (int k = start[at]; k < start[at + 1] && hit < 0; k++) if (length[kids[k]] == part.Length && Name(kids[k]).Equals(part, StringComparison.OrdinalIgnoreCase)) hit = kids[k]; if (hit < 0) return -1; at = hit; } return at;
   }
+  // 0x40000 in this table: the file carries a note, like the one some virus scanners put on every program. In a list from Windows the same number means "not here, but in
+  // the cloud", and such a file is left alone.
   public List<Win.Entry> List(string d) {
-    int at = Find(d); if (at < 0) return null; var list = new List<Win.Entry>(start[at + 1] - start[at]); for (int k = start[at]; k < start[at + 1]; k++) { int i = kids[k]; var e = new Win.Entry { Name = Name(i), Id = i, Size = size[i], Takes = room[i], Real = room[i], Written = ZeroTicks + wrote[i] * 10000000L, Made = ZeroTicks + made[i] * 10000000L, Attr = squeezed[i] ? attr[i] & ~0x600u : attr[i] }; list.Add(e); if ((e.Attr & 0x10) != 0) met[d + "\\" + e.Name] = i; } return list;
+    int at = Find(d); if (at < 0) return null; var list = new List<Win.Entry>(start[at + 1] - start[at]); for (int k = start[at]; k < start[at + 1]; k++) { int i = kids[k]; var e = new Win.Entry { Name = Name(i), Id = i, Size = size[i], Takes = room[i], Real = room[i], Written = ZeroTicks + wrote[i] * 10000000L, Made = ZeroTicks + made[i] * 10000000L, Attr = attr[i] & ~(squeezed[i] ? 0x40600u : 0x40000u) }; list.Add(e); if ((e.Attr & 0x10) != 0) met[d + "\\" + e.Name] = i; } return list;
   }
 
   // What is in this folder, and how much of it is new, or has this in its name?
