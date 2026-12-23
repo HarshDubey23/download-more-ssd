@@ -67,6 +67,7 @@ static class Win {
       reads = !Unreadable(p, part); if (reads && !ours) return 0; }
     int lost = reads ? 0 : 2; string copy = Long(p) + Half, whole = Long(p) + Whole; try {
       var old = Known(p, id); uint sectors, bytes, free, total; if (old == null || !GetDiskFreeSpaceW(p.Substring(0, 3), out sectors, out bytes, out free, out total)) return lost; long cluster = (long)sectors * bytes, left = old[1];
+      if (reads && old[2] < old[1]) return 0; // cut off while it was being put back: then the squeezed copy is the good one, and the other is not finished
       using (var from = Raw(p.Substring(0, 2))) using (var to = new FileStream(copy, FileMode.Create, FileAccess.Write, FileShare.None, 1)) {
         for (int i = 4; i < old.Count && left > 0; i += 2) { if (old[i + 1] < 0) return lost; from.Position = old[i + 1] * cluster; for (long n = old[i] * cluster; n > 0 && left > 0; n -= got) { got = from.Read(part, 0, (int)Math.Min(n, part.Length)); if (got <= 0) return lost; to.Write(part, 0, (int)Math.Min(got, left)); left -= Math.Min(got, left); } }
         if (left > 0) return lost; if (old[2] < old[1]) { to.SetLength(old[2]); to.SetLength(old[1]); } to.Flush(true); } // what was never written reads as zeros, whatever lies there on the drive

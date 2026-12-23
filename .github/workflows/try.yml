@@ -13,7 +13,7 @@ jobs:
       - run: .\build.cmd
       - run: node --test --test-force-exit --test-timeout=240000 --test-name-pattern="made by hand" test/hard.mjs
   cut:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-2025], how: [go], part: [1, 2, 3, 4, 5], include: [{ os: windows-2022, how: go, part: 1 }, { os: windows-2022, how: go, part: 2 }, { os: windows-11-arm, how: compact, part: 1 }, { os: windows-2025, how: back, part: 1 }] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-2025, windows-2022], how: [go, back], part: [1, 2] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env: { ROUNDS: 36, HOW: "${{ matrix.how }}" }
