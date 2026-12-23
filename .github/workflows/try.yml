@@ -12,3 +12,14 @@ jobs:
         with: { node-version: 24 }
       - run: .\build.cmd
       - run: node --test --test-force-exit --test-timeout=240000 --test-name-pattern="made by hand" test/hard.mjs
+  cut:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-2025], how: [go], part: [1, 2, 3, 4, 5], include: [{ os: windows-2022, how: go, part: 1 }, { os: windows-2022, how: go, part: 2 }, { os: windows-11-arm, how: compact, part: 1 }, { os: windows-2025, how: back, part: 1 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: { ROUNDS: 36, HOW: "${{ matrix.how }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: .\build.cmd
+      - run: node --test --test-force-exit --test-timeout=1500000 --test-name-pattern="power cut:" test/hard.mjs

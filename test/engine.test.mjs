@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSyn
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { run } from './run.mjs';
 
 const exe = join(import.meta.dirname, '..', 'DownloadMoreSSD.exe'), old = new Date('2024-05-06T07:08:09Z'), wait = ms => new Promise(r => setTimeout(r, ms));
 let box, app, port = 47000 + process.pid % 900, base = `http://127.0.0.1:${port}`, last, live;
@@ -82,3 +83,9 @@ test('Windows, whole drives and your own folders are refused, also when picked b
 });
 
 test('closing the window ends the program', async () => { live.abort(); const code = await Promise.race([app.gone, wait(12000).then(() => 'still here')]); assert.equal(code, 0); });
+
+test('a nearly empty battery: it stops by itself, says why, and nothing is half done', async () => {
+  const d = mkdtempSync(join(realpathSync.native(tmpdir()), 'more-ssd-low-')); try { mkdirSync(join(d, 'Tool')); const f = join(d, 'Tool', 'a.txt'), text = 'the quick brown fox '.repeat(200000); writeFileSync(f, text); utimesSync(f, old, old);
+    const a = await run(d, { args: ['--battery', '15'] }); await a.order('go ' + a.ids()); assert.match(a.last.note, /Plug in the charger/); assert.equal(a.last.items[0].got, 0); assert.equal(readFileSync(f, 'utf8'), text); await a.close();
+    const b = await run(d, { args: ['--battery', '80'] }); await b.order('go ' + b.ids()); assert.equal(b.last.note, ''); assert.ok(b.last.items[0].got > 2e6); await b.close(); } finally { rmSync(d, { recursive: true, force: true }); }
+});

@@ -3,9 +3,9 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 export const exe = join(import.meta.dirname, '..', 'DownloadMoreSSD.exe'), wait = ms => new Promise(r => setTimeout(r, ms));
 let next = 48000 + process.pid % 900;
-export async function run(folders, { ms = 60000 } = {}) {
+export async function run(folders, { ms = 60000, args = [] } = {}) {
   const port = next++, base = `http://127.0.0.1:${port}`, head = { 'X-Key': 'test' }, me = { last: null, lowest: Infinity }, live = new AbortController();
-  const app = spawn(exe, ['--no-admin', '--no-window', '--port', String(port), '--key', 'test', ...(folders ? ['--folders', folders] : [])]), gone = new Promise(r => app.on('exit', r));
+  const app = spawn(exe, ['--no-admin', '--no-window', '--port', String(port), '--key', 'test', ...(folders ? ['--folders', folders] : []), ...args]), gone = new Promise(r => app.on('exit', r));
   let r; for (let i = 0; !r; i++) { await wait(150); r = await fetch(base + '/live', { headers: head, signal: live.signal }).catch(e => { if (i > 60) throw e; }); }
   (async () => { let rest = ''; try { for await (const part of r.body.pipeThrough(new TextDecoderStream())) { rest += part; const lines = rest.split('\n'); rest = lines.pop(); for (const l of lines) { me.last = JSON.parse(l); me.lowest = Math.min(me.lowest, me.last.free); } } } catch { } })();
   me.until = async (ok, limit = ms) => { const end = Date.now() + limit; while (Date.now() < end) { if (me.last && ok(me.last)) return me.last; await wait(20); } throw new Error('waited too long: ' + JSON.stringify(me.last)?.slice(0, 300)); };

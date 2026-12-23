@@ -81,10 +81,13 @@ static class Win {
   static int Pour(string whole, string p) {
     var about = File.GetAttributes(whole); var date = File.GetLastWriteTimeUtc(whole); IntPtr h; if ((about & FileAttributes.ReadOnly) != 0) try { File.SetAttributes(Long(p), FileAttributes.Normal); } catch { }
     using (var from = new FileStream(whole, FileMode.Open, FileAccess.Read, FileShare.Read, 1)) {
-      for (int i = 0; ; i++) { h = CreateFileW(Long(p), 0xC0000000, 0, IntPtr.Zero, 2, (uint)about & 0x26, IntPtr.Zero); if (h != None) break; if (Marshal.GetLastWin32Error() != 32 || i == 20) return 2; Thread.Sleep(250); }
+      for (int i = 0; ; i++) { h = CreateFileW(Long(p), 0xC0000000, 0, IntPtr.Zero, 2, (uint)about & 0x26, IntPtr.Zero); if (h != None) break; int why = Marshal.GetLastWin32Error(); if (why == 5 && (about & FileAttributes.ReadOnly) != 0) { from.Close(); return Over(whole, Long(p)) ? 1 : 2; } if (why != 32 || i == 20) return 2; Thread.Sleep(250); }
       using (var to = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(h, true), FileAccess.ReadWrite, 1)) { long none = Unfinished.ToFileTimeUtc(); SetFileTime(h, IntPtr.Zero, IntPtr.Zero, ref none); from.CopyTo(to, 1 << 20); to.Flush(true); } }
     File.SetLastWriteTimeUtc(Long(p), date); File.SetAttributes(Long(p), about); Remove(whole); return 1;
   }
+  // Read-only, and it "does not exist": Windows lets nobody write to that or change it, but another file may take its place.
+  [DllImport("kernel32.dll")] static extern bool SetFileInformationByHandle(IntPtr h, int what, byte[] how, int length);
+  static bool Over(string from, string to) { var name = System.Text.Encoding.Unicode.GetBytes(to); var how = new byte[22 + name.Length]; how[0] = 1 | 2 | 0x40; BitConverter.GetBytes(name.Length).CopyTo(how, 16); name.CopyTo(how, 20); var h = CreateFileW(from, 0x10000, 7, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h == None) return false; try { return SetFileInformationByHandle(h, 22, how, how.Length); } finally { CloseHandle(h); } }
   static void Remove(string p) { try { if (File.Exists(p)) { File.SetAttributes(p, FileAttributes.Normal); File.Delete(p); } } catch { } }
   // A copy that was left behind. If its file was not touched yet, Mend starts over.
   public static int Finish(string copy) {
