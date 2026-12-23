@@ -58,7 +58,7 @@ compact /u /exe /i /s:"C:\Program Files\Some Program"
 
 You should not have to.
 
-- It checks itself. 200 files, spread over everything it touches, are read in full before and after and compared. If one ever differs, it puts that file back and stops.
+- It checks itself. 200 files, spread over everything it touches, are read in full before and after and compared. If one ever differs, it puts that file back and stops. Turn on **Read back every file** and it does this for all of them, which takes longer.
 - You can start small. **Try only … first** squeezes one program. Use it for a day, then come back.
 - The squeezing is done by Windows, not by code from here.
 

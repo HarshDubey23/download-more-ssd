@@ -20,7 +20,7 @@ function draw() {
 const time = () => s.left < 0 ? 'working out the time' : s.left < 55 ? 'less than a minute' : `about ${s.left < 90 ? 'a minute' : s.left < 5400 ? Math.round(s.left / 60) + ' minutes' : Math.round(s.left / 3600) + ' hours'}`;
 const took = n => n < 90 ? `${Math.max(1, Math.round(n))} seconds` : `${Math.round(n / 60)} minutes`;
 const small = () => s.items.filter(i => can(i) && !off.has(i.id) && i.size < 2.5e9).sort((a, b) => b.save - a.save)[0]; // the one to try first
-let main = '', armed = false, carry = 0;
+let main = '', armed = false, carry = 0, every = false;
 
 function tell(next) {
   const first = !s, was = s?.phase; s = next; if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
@@ -36,8 +36,8 @@ function tell(next) {
     else if (save > 0) { say(`${where} has ${gb(save)} you never downloaded`, `Your programs get smaller and keep working. Nothing is deleted.${live && !s.admin ? ' Without administrator permission, some programs are out of reach.' : ''}`); plus.textContent = ''; }
     else { say(done > 0 ? 'This SSD is fully downloaded' : 'There is nothing to download here', done > 0 ? `${gb(done)} are already saved. Come back after your programs have updated.` : 'Everything here is small already. Try adding a folder of your own.'); plus.textContent = done > 0 ? '+' + gb(done) : ''; }
     if (!live && freed) act('get', 'Now do yours'); else if (freed && more) act('go', `Download ${gb(save)} more`); else if (freed) act('picture', 'Save the picture'); else if (save > 0) act('go', `Download ${gb(save)}`); else act('again', 'Look again');
-    if (one) $('one').textContent = `Try only ${one.name} first`;
-    only(...(live ? [...(one ? ['one'] : []), 'choose', ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(freed ? more ? ['save'] : ['again'] : [])] : freed ? ['save', 'back', 'how'] : ['choose', 'how']));
+    if (one) $('one').textContent = `Try only ${one.name} first`; $('every').textContent = `Read back every file: ${every ? 'on' : 'off'}`; $('every').setAttribute('aria-pressed', every); $('every').title = 'Reads each file in full before and after, instead of 200 of them. It takes longer.';
+    only(...(live ? [...(one ? ['one'] : []), 'choose', ...(save > 0 && (more || !freed) ? ['every'] : []), ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(freed ? more ? ['save'] : ['again'] : [])] : freed ? ['save', 'back', 'how'] : ['choose', 'how']));
     if (armed && was === 'look') { armed = false; if (save > 0) start(picked()); }
   }
   if ($('pick').open) rows(); over(...last); wide();
@@ -52,7 +52,8 @@ const s0 = () => s?.items ?? []; addEventListener('resize', wide);
 
 const give = text => engine.do(text).then(ok => ok || note('Still busy with the last thing. Try again in a moment.'));
 // What earlier runs in this window gave still counts.
-const start = l => { try { air ??= new AudioContext(); air.resume(); } catch { } carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id)); };
+const start = l => { try { air ??= new AudioContext(); air.resume(); } catch { } carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id) + (every ? ' all' : '')); };
+$('every').onclick = () => { every = !every; tell(s); };
 $('one').onclick = () => start([small()]);
 $('go').onclick = () => {
   if (gone) return; if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get') return $('get').scrollIntoView(); const l = picked(); if (l.length) start(l);

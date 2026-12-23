@@ -5,7 +5,8 @@
   "license": "MIT",
   "scripts": {
     "build": "node build.mjs && .\\build.cmd",
-    "test": "node --test --test-concurrency=2 test/*.test.mjs"
+    "test": "node --test --test-concurrency=2 test/*.test.mjs",
+    "hard": "node --test test/hard.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/anybody": "^5.2.0",

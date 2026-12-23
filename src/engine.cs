@@ -180,17 +180,17 @@ class Engine {
   sealed class Job { public Item It; public int Left; public double Worth; public ConcurrentBag<KeyValuePair<string, long>> Kept = new ConcurrentBag<KeyValuePair<string, long>>(); }
 
   // What gives most goes first, whichever program it is in: 5% of the files hold 86% of the bytes, so most of the room comes early.
-  public void Work(HashSet<int> ids, bool back) {
+  public void Work(HashSet<int> ids, bool back, bool every = false) {
     Stop = false; Failed = Busy = 0; todo = over = mark = 0; Began = DateTime.UtcNow; Phase = back ? "back" : "work"; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).ToList(); var all = new List<KeyValuePair<Job, KeyValuePair<string, long>>>();
     lock (Items) foreach (var it in Items) it.Got = it.Worked = 0; foreach (var it in list) { var job = new Job { It = it, Worth = back ? it.Done / Math.Max(1.0, it.Done + it.Kept) : it.Save / Math.Max(1.0, it.Size) }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
-    // Trust, but check: 200 files, spread over everything, go first and are read in full before and after.
-    proofs.Clear(); Proved = Wrong = 0; if (!back) { var some = all.Where(x => x.Value.Value <= 16 << 20).ToList(); for (int i = 0; i < 200 && i < some.Count; i++) proofs.Add(some[(int)((long)i * some.Count / Math.Min(200, some.Count))].Value.Key); }
+    // Trust, but check: 200 files, spread over everything, go first and are read in full before and after. Or every single one, if that is what you want.
+    proofs.Clear(); Proved = Wrong = 0; if (!back) { var some = every ? all : all.Where(x => x.Value.Value <= 16 << 20).ToList(); if (every) proofs.UnionWith(all.Select(x => x.Value.Key)); else for (int i = 0; i < 200 && i < some.Count; i++) proofs.Add(some[(int)((long)i * some.Count / Math.Min(200, some.Count))].Value.Key); }
     Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
     Win.Awake(false); Ended = DateTime.UtcNow; Now = ""; Phase = "done";
   }
   readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong;
   // A file's contents as one number, and when it was last written to: if its owner wrote to it in between, there is nothing to compare.
-  static string Print(string p) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16)) using (var h = System.Security.Cryptography.SHA256.Create()) return File.GetLastWriteTimeUtc(p).Ticks + " " + BitConverter.ToString(h.ComputeHash(s)); } catch { return null; } }
+  static string Print(string p) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16)) using (var h = new System.Security.Cryptography.SHA256Cng()) return File.GetLastWriteTimeUtc(p).Ticks + " " + BitConverter.ToString(h.ComputeHash(s)); } catch { return null; } }
   readonly object air = new object(); long held;
   void One(Job job, KeyValuePair<string, long> f, bool back) {
     var it = job.It; var kept = job.Kept; if (Stop) { kept.Add(f); return; } long full = Math.Abs(f.Value), was = Win.OnDisk(f.Key); if (was < 0) return; // gone since we looked: an update, or removed by its owner

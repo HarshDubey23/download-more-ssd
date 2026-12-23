@@ -67,7 +67,7 @@ static class App {
         Write(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"); string last = null; for (int quiet = 0; ; quiet++) { var now = State(); if (now != last || quiet >= 10) { Write(s, now + "\n"); last = now; quiet = 0; } Thread.Sleep(200); } } finally { Interlocked.Decrement(ref watching); } }
     if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
     var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
-    switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false)); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(() => engine.Look(only)); break; case "stop": engine.Stop = true; break;
+    switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(() => engine.Look(only)); break; case "stop": engine.Stop = true; break;
       case "add": ok = Run(() => { string p = null; top.Invoke((Action)(() => { top.Show(); top.Activate(); using (var d = new FolderBrowserDialog { Description = "Pick a folder with programs, games or projects", ShowNewFolderButton = false }) if (d.ShowDialog(top) == DialogResult.OK) p = d.SelectedPath; top.Hide(); })); if (p != null) note = engine.AddFolder(p) ?? ""; }); break; default: ok = false; break; }
     Send(s, ok ? "200 OK" : "409 Conflict", "text/plain", ok ? "ok" : "busy");
   }
