@@ -4,9 +4,9 @@ The "download more RAM" joke, except this one works. One button, and the program
 
 ![The window is a drawing of your SSD. Each black chip is a program. A steel press squeezes them one by one and uncovers gold pads, which are free space.](demo.gif)
 
-**[Try it on a made-up laptop](https://harshdubey23.github.io/download-more-ssd/)** · **[Download for Windows 10 and 11](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)**
+**[Try it on a made-up laptop](https://harshdubey23.github.io/download-more-ssd/)** (sound on) · **[Download for Windows 10 and 11](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)**
 
-On the laptop it was made on, it looked at 1.4 million files in about half a minute and found close to 40 GB in 93 programs. That number is an estimate until you press the button.
+On the laptop it was made on, it looked at 1.4 million files and found close to 40 GB in 93 programs. That number is an estimate until you press the button.
 
 What it has really done there so far: Miniconda went from 7.4 to 3.1 GB, Tableau from 1.9 to 0.9 GB, and a run over everything else won 13.2 GB in 11 minutes before it was stopped by hand, with about 22 GB still to go. The drive in that laptop was the slow part. Files were fingerprinted before and after each run (400 the first time, 550 since), and every one of them is unchanged.
 
@@ -16,13 +16,15 @@ Windows 10 and 11 can store a program squeezed and unpack it in memory while it 
 
 A program that reads a squeezed file gets exactly the bytes it always got. When a program writes to one, for example during an update, Windows unpacks it first. So after big updates there is something to download again.
 
+[CompactGUI](https://github.com/IridiumIO/CompactGUI) has used the same Windows feature for years and has more settings. You pick the folders there; here you press one button.
+
 ## Why not PC Manager or Disk Cleanup?
 
 Use those too. They delete things: temporary files, caches, old update files, the recycle bin. That helps, and then those places fill up again. This deletes nothing. It makes the programs themselves smaller, which cleaners do not touch.
 
 ## How long does it take?
 
-What gives most goes first, whichever program it is in. On that laptop 5% of the files hold 86% of the bytes, so most of the room comes early. You always see how much is left and about how long it takes, you can stop at any time, and you can keep using the computer. Files under 64 KB are skipped: they are two thirds of all files and hold 3% of the room.
+Looking around took between half a minute and a minute and a half on that laptop, depending on what else it was doing. Then what gives most goes first, whichever program it is in. There, 5% of the files hold 86% of the bytes, so most of the room comes early. You always see how much is left and about how long it takes, you can stop at any time, and you can keep using the computer. Files under 64 KB are skipped: they are two thirds of all files and hold 3% of the room.
 
 ## What it costs
 
@@ -54,6 +56,14 @@ It also works without this program. This is Windows' own command for a folder:
 compact /u /exe /i /s:"C:\Program Files\Some Program"
 ```
 
+## What if the power goes out?
+
+Windows marks a file as squeezed before it has finished writing the squeezed copy. If the power goes at that moment, the file cannot be read any more. To see how often that happens, a virtual drive was pulled out in the middle of the work, [again and again](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51239251407). Windows' own `compact` command left 45 files unreadable in 48 tries. This program left 106 in 40 tries, because it works on several files at once.
+
+The old bytes are still on the drive, though. Start the program again after a power cut: it checks the folders it was working on, fetches those bytes and makes the files whole. All 151 files came back exactly as they were, including the ones `compact` broke. Until then a program that needs such a file may not open, so plug your laptop in first.
+
+To know that it was cut off, it writes down the folders in the registry while it works (`HKLM\SOFTWARE\DownloadMoreSSD`) and removes that when it is done.
+
 ## Should you trust it?
 
 You should not have to.
@@ -68,13 +78,26 @@ It asks for administrator permission because that is where programs live. The wi
 
 Each release is built by GitHub from the code you see here. You can check that with `gh attestation verify DownloadMoreSSD.exe --repo HarshDubey23/download-more-ssd`.
 
+## How it was tested
+
+Every version is tried on three fresh Windows machines at GitHub, on the programs that are really installed there:
+
+| | Windows Server 2022 | Windows Server 2025 | Windows 11 on ARM |
+|---|---|---|---|
+| Room won | 17.9 GB of 30.0 | 16.2 GB of 29.0 | 16.5 GB of 28.7 |
+| Files read in full before and after | 38,148, all the same | 23,353, all the same | 25,087, all the same |
+| 5,000 other files, picked and compared by the test | 4,999 the same, 1 different* | all the same | all the same |
+| Command line tools that still answer the same | 28 of 28 | 28 of 28 | 26 of 26 |
+
+\* The log of Google's updater, which went on writing to it. The test skips logs now.
+
+These numbers are from [this run](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51241824955). With the squeezed tools, each machine also builds and runs a new C# and a new C program. Then the program is killed at random moments, runs on an almost full drive, and has the drive pulled out under it. [All runs are here](https://github.com/HarshDubey23/download-more-ssd/actions/workflows/check.yml).
+
 ## Known limits
 
 - NTFS drives only.
-- It has been tried on one laptop with Windows 11 so far. Reports from Windows 10, ARM and old hard disks are very welcome.
+- Tried on one laptop with Windows 11 and on the three machines above. Nobody has tried it on Windows 10 or an old hard disk yet, so reports from those are very welcome.
 - Programs from the Microsoft Store are skipped.
-
-[CompactGUI](https://github.com/IridiumIO/CompactGUI) uses the same Windows feature and has more settings. You pick the folders there; here you press one button.
 
 ## Working on it
 
@@ -82,8 +105,9 @@ Each release is built by GitHub from the code you see here. You can check that w
 npm install
 npm run build
 npm test
+npm run hard
 ```
 
-The tests use the real program on a throwaway folder and compare every byte before and after. Most of the code was written with AI and checked that way.
+The tests use the real program on a throwaway folder and compare every byte before and after. `npm run hard` kills it half way, and as administrator it also makes a small virtual drive to fill up and pull out. Most of the code was written with AI and checked that way.
 
 MIT licence.

@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,4 +49,11 @@ test('the real program: squeezes, saves a picture without names, puts back, and 
     await page.click('#back'); await page.waitForFunction(() => more.state().phase === 'done' && more.state().items.every(i => !i.done), null, { timeout: 60000 }); assert.deepEqual(sums(), first); assert.deepEqual(page.bad, []); assert.ok(page.asked.every(u => u.startsWith(`http://127.0.0.1:${port}/`) || /^(data|blob):/.test(u)));
     app.kill(); await page.waitForFunction(() => /has closed/.test(document.getElementById('say').textContent), null, { timeout: 15000 }); assert.equal(await page.isDisabled('#go'), true);
   } finally { app.kill(); await new Promise(r => setTimeout(r, 300)); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('after a power cut: it says what was mended, or what could not be, and does not hide it again', async () => {
+  const items = [{ id: 1, name: 'Studio', kind: 'app', size: 4e9, save: 2e9, got: 0, worked: 0, done: 0, kept: 0, state: '', why: null, at: 'C:\\Studio' }], base = { phase: 'ready', now: '', seen: 900, turn: 1, failed: 0, busy: 0, left: -1, part: 0, proved: 0, wrong: 0, mended: 0, broken: 0, note: '', admin: true, drive: 'C:', free: 9e9, total: 5e11, secs: 3, items };
+  for (const [more, head] of [[{ mended: 3, note: '3 files could not be read any more. They are whole again.' }, 'Everything is whole again'], [{ mended: 1, broken: 2, note: '2 files are broken, for example C:\\Studio\\<b>a</b>.dll. Please repair or reinstall that program.' }, 'One of your programs needs a repair']]) {
+    const state = { ...base, ...more }, server = createServer((q, r) => { if (q.url === '/live') r.write(JSON.stringify(state) + '\n'); else r.end(q.url === '/' ? readFileSync(join(import.meta.dirname, '../index.html')) : ''); }); await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const page = await open(`http://127.0.0.1:${server.address().port}/#abcd1234`); assert.equal(await say(page), head); await page.waitForTimeout(1500); assert.equal(await page.textContent('#sub'), state.note); assert.equal(await page.isVisible('#note'), false); assert.equal(await go(page), 'Download 2.0 GB'); assert.deepEqual(page.bad, []); await page.screenshot({ path: join(tmpdir(), 'more-ssd-mended.png') }); await page.context().close(); server.closeAllConnections(); server.close(); }
 });
