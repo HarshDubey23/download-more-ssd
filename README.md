@@ -18,6 +18,12 @@ A program that reads a squeezed file gets exactly the bytes it always got. When 
 
 [CompactGUI](https://github.com/IridiumIO/CompactGUI) has used the same Windows feature for years and has more settings. You pick the folders there; here you press one button.
 
+## Look inside
+
+**Look inside** shows the whole drive as chips. Click one to go into that folder. Press **This week** and the chips heat up: the hotter one glows, the more of it is new. That is the quickest way to find out what filled your SSD since Monday. Type `.mp4` or `node_modules` and it finds every one, with the biggest listed first.
+
+It does not walk through your folders. It reads the table that NTFS keeps of all its files, which is why it is fast: on a Windows 11 machine at GitHub it read 767,868 files in 8 seconds, and a machine with 1.4 million took 10.5. On both, what it found and what Windows says is in use differ by less than 0.5%, once you leave out the few GB that Windows 11 keeps aside for updates. This view only looks. It cannot delete or change anything.
+
 ## Why not PC Manager or Disk Cleanup?
 
 Use those too. They delete things: temporary files, caches, old update files, the recycle bin. That helps, and then those places fill up again. This deletes nothing. It makes the programs themselves smaller, which cleaners do not touch.

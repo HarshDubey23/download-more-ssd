@@ -21,7 +21,7 @@ function draw() {
 }
 
 const time = () => s.left < 0 ? 'working out the time' : s.left < 55 ? 'less than a minute' : `about ${s.left < 90 ? 'a minute' : s.left < 5400 ? Math.round(s.left / 60) + ' minutes' : Math.round(s.left / 3600) + ' hours'}`;
-const took = n => n < 90 ? `${Math.max(1, Math.round(n))} seconds` : `${Math.round(n / 60)} minutes`;
+const took = n => n < 90 ? n < 1.5 ? 'a second' : `${Math.round(n)} seconds` : `${Math.round(n / 60)} minutes`;
 const small = () => s.items.filter(i => can(i) && !off.has(i.id) && i.size < 2.5e9).sort((a, b) => b.save - a.save)[0]; // the one to try first
 let main = '', armed = false, carry = 0, every = false;
 
