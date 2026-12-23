@@ -26,7 +26,7 @@ export function inside({ $, live, view, engine, state, say, title, label, only, 
   }
 
   function words() {
-    const hot = asked(), here = d.top ? 'on this drive' : `in ${d.name}`; title(d.name, hot ? (days ? '+' : '') + gb(d.hot) : gb(d.room)); $('stage').classList.toggle('hot', hot);
+    const hot = asked(), here = d.top ? 'on this drive' : `in ${d.name}`; title(d.name, hot ? (days ? '+' : '') + gb(d.hot) : gb(d.room)); $('stage').classList.toggle('hot', hot); if (!live) $('demo').textContent = 'Demo on a made-up laptop';
     if (days) say(d.hits ? `${gb(d.hot)} came or changed here ${span()}` : `Nothing new here ${span()}`, d.hits ? `${many(d.hits)}. The hotter a chip glows, the more of it is new.` : '');
     else if (word) say(d.hits ? `${gb(d.hot)} here with “${word}” in the name` : `Nothing here with “${word}” in the name`, d.hits ? `${many(d.hits)}. The hotter a chip glows, the more of it is in there.` : 'Try a shorter word, or go up a folder.');
     else say(d.room > 0 ? 'Click a chip to open it' : 'This folder is empty', `${many(d.files)} ${here}. ${about(d.name) || 'This only looks: nothing here can be deleted or changed.'}`);

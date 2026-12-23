@@ -56,16 +56,19 @@ static class Win {
   public static unsafe int Mend(string p) {
     var h = Open(p); if (h == None) return 0; int got; try { var about = stackalloc byte[64]; if (!DeviceIoControl(h, 0x90310, IntPtr.Zero, 0, (IntPtr)about, 64, out got, null)) return 0; } finally { CloseHandle(h); }
     var runs = Where(p); if (runs == null || !runs.Where((x, i) => i % 2 == 1 && x >= 0).Any()) return 0; // the old bytes are gone, so it was squeezed to the end
-    h = CreateFileW(Long(p), 0x10000, 0, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h == None) return 0; CloseHandle(h); // somebody has it open: it may be being squeezed right now
-    var part = new byte[1 << 20]; try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) while (s.Read(part, 0, part.Length) > 0) { } return 0; } catch (Exception e) { int why = Marshal.GetHRForException(e) & 0xFFFF; if (why != 343 && (why < 4440 || why > 4450)) return 0; }
+    // Somebody may have it open. A tool that is squeezing it right now keeps others out, so it does not count as broken. A virus scanner lets go after a moment.
+    var part = new byte[1 << 20]; for (int i = 0; ; i++) { h = CreateFileW(Long(p), 0x10000, 0, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h != None) { CloseHandle(h); break; } if (!Unreadable(p, part)) return 0; if (i == 60) return 2; Thread.Sleep(250); }
+    if (!Unreadable(p, part)) return 0;
     var copy = p + ".mending"; try {
       uint sectors, bytes, free, total; if (!GetDiskFreeSpaceW(p.Substring(0, 3), out sectors, out bytes, out free, out total)) return 2; long cluster = (long)sectors * bytes, left = new FileInfo(p).Length;
       using (var from = Raw(p.Substring(0, 2))) using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1)) {
         for (int i = 0; i < runs.Count && left > 0; i += 2) { if (runs[i + 1] < 0) return 2; from.Position = runs[i + 1] * cluster; for (long n = runs[i] * cluster; n > 0 && left > 0; n -= got) { got = from.Read(part, 0, (int)Math.Min(n, part.Length)); if (got <= 0) return 2; to.Write(part, 0, (int)Math.Min(got, left)); left -= Math.Min(got, left); } }
         if (left > 0) return 2; to.Flush(true); }
-      File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(p)); File.Replace(copy, p, null, true); return 1; // in one step: at any moment there is a whole file
+      File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(p)); for (int i = 0; ; i++) try { File.Replace(copy, p, null, true); return 1; } catch (IOException) { if (i == 20) throw; Thread.Sleep(250); } // in one step: at any moment there is a whole file
     } catch { return 2; } finally { try { File.Delete(copy); } catch { } }
   }
+  // Windows has its own errors for a squeezed file that is not all there.
+  static bool Unreadable(string p, byte[] part) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) while (s.Read(part, 0, part.Length) > 0) { } return false; } catch (Exception e) { int why = Marshal.GetHRForException(e) & 0xFFFF; return why == 343 || why >= 4440 && why <= 4450; } }
   // Where a file lies on the drive, in pairs: how many clusters, and from which one on.
   public static unsafe List<long> Where(string p) {
     var h = Open(p); if (h == None) return null; var runs = new List<long>(); int got; try { var list = new long[8192]; long from = 0; fixed (long* l = list) for (bool all = false; !all;) { all = DeviceIoControl(h, 0x90073, (IntPtr)(&from), 8, (IntPtr)l, 65536, out got, null); if (!all && Marshal.GetLastWin32Error() != 234) break; long at = l[1]; for (int i = 0, n = *(int*)l; i < n; at = l[2 + 2 * i++]) { runs.Add(l[2 + 2 * i] - at); runs.Add(l[3 + 2 * i]); } from = at; } return runs; } finally { CloseHandle(h); }
