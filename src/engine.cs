@@ -1,7 +1,7 @@
 // Download More SSD: the part that works on the disk.
 // Windows can keep a program squeezed and unpack it in memory while it is being read (WofUtil.dll, the same thing
 // `compact /exe` uses). This finds programs, estimates what that would free, and asks Windows to do it, file by file.
-// Nothing here deletes, moves or renames a file, and nothing here goes on the internet.
+// Nothing here deletes, moves or renames a file of yours, and nothing here goes on the internet.
 // Written for the C# compiler that is already inside Windows: run build.cmd.
 using System;
 using System.Collections.Concurrent;
@@ -50,33 +50,59 @@ static class Win {
   public static unsafe bool PutBack(string p) { var h = Hold(p); if (h == None) return false; try { int got; return DeviceIoControl(h, 0x90314, IntPtr.Zero, 0, IntPtr.Zero, 0, out got, null); } finally { CloseHandle(h); } }
 
   // Windows marks a file as squeezed first, writes the squeezed copy next, and lets go of the old bytes last. If the power fails in between, the file
-  // cannot be read any more. The same happens with Windows' own command. But its old bytes are all still on the drive, so this fetches them from there.
+  // cannot be read any more, or Windows even says that it does not exist. The same happens with Windows' own command. But the old bytes are all still on the
+  // drive, so this fetches them from there and writes them into the file again: the same file, so its other names, its permissions and its date stay.
   // 0: nothing wrong with it. 1: it was broken and is whole again. 2: it is broken and could not be mended.
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetDiskFreeSpaceW(string root, out uint sectors, out uint bytes, out uint free, out uint total);
-  public static unsafe int Mend(string p, bool ours) {
-    var h = Open(p); if (h == None) return 0; int got; try { var about = stackalloc byte[64]; if (!DeviceIoControl(h, 0x90310, IntPtr.Zero, 0, (IntPtr)about, 64, out got, null)) return 0; } finally { CloseHandle(h); }
-    var runs = Where(p); if (runs == null || !runs.Where((x, i) => i % 2 == 1 && x >= 0).Any()) return 0; // the old bytes are gone, so it was squeezed to the end
-    // Somebody may have it open. A tool that is squeezing it right now keeps others out, so it does not count as broken. A virus scanner lets go after a moment.
-    var part = new byte[1 << 20]; for (int i = 0; ; i++) { h = CreateFileW(Long(p), 0x10000, 0, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h != None) { CloseHandle(h); break; } if (!Unreadable(p, part)) return 0; if (i == 60) return 2; Thread.Sleep(250); }
-    // Now and then it can be read, but part of the squeezed copy was never written and comes back as zeros. This program leaves alone what changed in the last
-    // hour, so in the folders it was working on the old bytes are the right ones.
-    bool reads = !Unreadable(p, part); if (reads && !ours) return 0; int lost = reads ? 0 : 2;
-    var copy = p + Left; try {
-      uint sectors, bytes, free, total; if (!GetDiskFreeSpaceW(p.Substring(0, 3), out sectors, out bytes, out free, out total)) return lost; long cluster = (long)sectors * bytes, left = new FileInfo(p).Length;
-      using (var from = Raw(p.Substring(0, 2))) using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1)) {
-        for (int i = 0; i < runs.Count && left > 0; i += 2) { if (runs[i + 1] < 0) return lost; from.Position = runs[i + 1] * cluster; for (long n = runs[i] * cluster; n > 0 && left > 0; n -= got) { got = from.Read(part, 0, (int)Math.Min(n, part.Length)); if (got <= 0) return lost; to.Write(part, 0, (int)Math.Min(got, left)); left -= Math.Min(got, left); } }
-        if (left > 0) return lost; to.Flush(true); }
-      if (reads && Engine.Print(copy).Split(' ')[1] == Engine.Print(p).Split(' ')[1]) return 0;
-      File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(p)); for (int i = 0; ; i++) try { File.Replace(copy, p, null, true); return 1; } catch (IOException) { if (i == 20) throw; Thread.Sleep(250); } // in one step: at any moment there is a whole file
-    } catch { return lost; } finally { try { File.Delete(copy); } catch { } }
+  public static unsafe int Mend(string p, long id, bool ours) {
+    IntPtr h; for (int i = 0; ; i++) { h = Open(p); if (h != None) break; if (Marshal.GetLastWin32Error() != 2 || !List(Path.GetDirectoryName(p)).Any(e => e.Name == Path.GetFileName(p))) return 0; if (i == 12) break; Thread.Sleep(250); }
+    bool gone = h == None, reads = false; int got; var part = new byte[1 << 20]; // gone: its folder has it, and yet "it does not exist"
+    if (!gone) {
+      try { var about = stackalloc byte[64]; if (!DeviceIoControl(h, 0x90310, IntPtr.Zero, 0, (IntPtr)about, 64, out got, null)) return 0; } finally { CloseHandle(h); }
+      var runs = Where(p); if (runs == null || !runs.Where((x, i) => i % 2 == 1 && x >= 0).Any()) return 0; // the old bytes are gone, so it was squeezed to the end
+      // Somebody may have it open. A tool that is squeezing it right now keeps others out, so it does not count as broken. A virus scanner lets go after a moment.
+      for (int i = 0; ; i++) { h = CreateFileW(Long(p), 0x10000, 0, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h != None) { CloseHandle(h); break; } if (!Unreadable(p, part)) return 0; if (i == 60) return 2; Thread.Sleep(250); }
+      // Now and then it can be read, but part of the squeezed copy was never written and comes back as zeros. This program leaves alone what changed in the last
+      // hour, so in the folders it was working on the old bytes are the right ones.
+      reads = !Unreadable(p, part); if (reads && !ours) return 0; }
+    int lost = reads ? 0 : 2; string copy = Long(p) + Half, whole = Long(p) + Whole; try {
+      var old = Known(p, id); uint sectors, bytes, free, total; if (old == null || !GetDiskFreeSpaceW(p.Substring(0, 3), out sectors, out bytes, out free, out total)) return lost; long cluster = (long)sectors * bytes, left = old[1];
+      using (var from = Raw(p.Substring(0, 2))) using (var to = new FileStream(copy, FileMode.Create, FileAccess.Write, FileShare.None, 1)) {
+        for (int i = 4; i < old.Count && left > 0; i += 2) { if (old[i + 1] < 0) return lost; from.Position = old[i + 1] * cluster; for (long n = old[i] * cluster; n > 0 && left > 0; n -= got) { got = from.Read(part, 0, (int)Math.Min(n, part.Length)); if (got <= 0) return lost; to.Write(part, 0, (int)Math.Min(got, left)); left -= Math.Min(got, left); } }
+        if (left > 0) return lost; if (old[2] < old[1]) { to.SetLength(old[2]); to.SetLength(old[1]); } to.Flush(true); } // what was never written reads as zeros, whatever lies there on the drive
+      if (reads && Engine.Print(copy).Split(' ')[1] == Engine.Print(Long(p)).Split(' ')[1]) return 0;
+      File.SetLastWriteTimeUtc(copy, DateTime.FromFileTimeUtc(old[3])); File.SetAttributes(copy, (FileAttributes)(old[0] & 0x27)); Remove(whole); File.Move(copy, whole); lost = 2; return Pour(whole, p);
+    } catch { return lost; } finally { Remove(copy); }
   }
-  // Windows puts the mended file in the place of the broken one in two steps: it moves the broken one away and then the mended one in. If the power goes out
-  // a second time right there, the name is empty and the finished copy lies next to it.
-  public const string Left = ".more-ssd-mending"; // nobody else calls a file like that, so what is called that is ours to remove
-  public static bool Finish(string copy) { var p = copy.Substring(0, copy.Length - Left.Length); try { if (File.Exists(p)) { File.Delete(copy); return false; } File.Move(copy, p); return true; } catch { return false; } }
+  // The copy is on the drive to its last byte before the file itself is touched. While that is being written it carries a date no file has. So if the power goes
+  // out again, the next look knows what to finish, and does not write over a program that was installed again in the meantime.
+  public const string Half = ".more-ssd-half", Whole = ".more-ssd-whole"; static readonly DateTime Unfinished = new DateTime(1980, 1, 1, 0, 0, 1, DateTimeKind.Utc);
+  [DllImport("kernel32.dll")] static extern bool SetFileTime(IntPtr h, IntPtr made, IntPtr read, ref long written);
+  static int Pour(string whole, string p) {
+    var about = File.GetAttributes(whole); var date = File.GetLastWriteTimeUtc(whole); IntPtr h; if ((about & FileAttributes.ReadOnly) != 0) try { File.SetAttributes(Long(p), FileAttributes.Normal); } catch { }
+    using (var from = new FileStream(whole, FileMode.Open, FileAccess.Read, FileShare.Read, 1)) {
+      for (int i = 0; ; i++) { h = CreateFileW(Long(p), 0xC0000000, 0, IntPtr.Zero, 2, (uint)about & 0x26, IntPtr.Zero); if (h != None) break; if (Marshal.GetLastWin32Error() != 32 || i == 20) return 2; Thread.Sleep(250); }
+      using (var to = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(h, true), FileAccess.ReadWrite, 1)) { long none = Unfinished.ToFileTimeUtc(); SetFileTime(h, IntPtr.Zero, IntPtr.Zero, ref none); from.CopyTo(to, 1 << 20); to.Flush(true); } }
+    File.SetLastWriteTimeUtc(Long(p), date); File.SetAttributes(Long(p), about); Remove(whole); return 1;
+  }
+  static void Remove(string p) { try { if (File.Exists(p)) { File.SetAttributes(p, FileAttributes.Normal); File.Delete(p); } } catch { } }
+  // A copy that was left behind. If its file was not touched yet, Mend starts over.
+  public static int Finish(string copy) {
+    var p = copy.Substring(0, copy.LastIndexOf(".more-ssd-", StringComparison.Ordinal)); try { if (copy.EndsWith(Whole, StringComparison.Ordinal) && File.Exists(Long(p))) { var f = new FileInfo(Long(p)); if (f.Length == 0 || f.LastWriteTimeUtc == Unfinished) return Pour(Long(copy), p); } Remove(Long(copy)); return 0; } catch { return 2; } }
+  // What the drive knows about a file, asked by its number, because a broken one may not open: attributes, size, how much of that was ever written, date, and
+  // then where its bytes are, in pairs: how many clusters, and from which one on. Needs an administrator.
+  static unsafe List<long> Known(string p, long id) {
+    var h = CreateFileW(@"\\.\" + p.Substring(0, 2), 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h == None) return null; const long Number = 0xFFFFFFFFFFFF; id &= Number;
+    try { int got; var ask = stackalloc long[4]; ask[0] = 1 | 0x201FL << 32; ask[1] = 2; ask[2] = id; ask[3] = id | ~Number; var room = new byte[4 << 20]; fixed (byte* b = room) {
+        if (!DeviceIoControl(h, 0x90277, (IntPtr)ask, 32, (IntPtr)b, room.Length, out got, null) || got < 56 || *(int*)b == 0) return null; byte* f = b + *(int*)(b + 4), name = f + *(int*)(f + 24), s = f + *(int*)(f + 28); if ((*(long*)(f + 16) & Number) != id || name == f || s == f) return null;
+        while (!string.Equals(new string((char*)(name + 24), 0, *(int*)(name + 16) / 2), Path.GetFileName(p), StringComparison.OrdinalIgnoreCase)) { if (*(int*)name == 0) return null; name += *(int*)name; }
+        while (*(int*)(s + 36) != 0x80 || new string((char*)(s + 48), 0, *(int*)(s + 44) / 2) != "::$DATA") { if (*(int*)(s + 4) == 0) return null; s += *(int*)(s + 4); }
+        if (*(int*)(s + 12) == 0 || *(int*)(s + 32) == 0 || *(int*)(f + 32) == 0) return null; byte* e = s + *(int*)(s + 12); var all = new List<long> { *(uint*)(f + 12), *(long*)(s + 24), *(long*)(s + *(int*)(s + 32) + 16), *(long*)(f + *(int*)(f + 32) + 16) };
+        long at = *(long*)(e + 16); for (int i = 0; i < *(int*)(e + 8); at = *(long*)(e + 24 + 16 * i++)) { all.Add(*(long*)(e + 24 + 16 * i) - at); all.Add(*(long*)(e + 32 + 16 * i)); } return all; } } finally { CloseHandle(h); }
+  }
   // There is a whole list of errors for a squeezed file that is not all there, and Windows adds to it. So it is any error but the ones that have nothing to do with it:
-  // the file is gone, not allowed, in use, or held back by a virus scanner.
-  static bool Unreadable(string p, byte[] part) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) while (s.Read(part, 0, part.Length) > 0) { } return false; } catch (Exception e) { return !new[] { 2, 3, 5, 32, 33, 225, 226 }.Contains(Marshal.GetHRForException(e) & 0xFFFF); } }
+  // the file is gone (Mend has looked at that), not allowed, in use, or held back by a virus scanner.
+  static bool Unreadable(string p, byte[] part) { try { using (var s = new FileStream(Long(p), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) while (s.Read(part, 0, part.Length) > 0) { } return false; } catch (Exception e) { return !new[] { 2, 3, 5, 32, 33, 225, 226 }.Contains(Marshal.GetHRForException(e) & 0xFFFF); } }
   // Where a file lies on the drive, in pairs: how many clusters, and from which one on.
   public static unsafe List<long> Where(string p) {
     var h = Open(p); if (h == None) return null; var runs = new List<long>(); int got; try { var list = new long[8192]; long from = 0; fixed (long* l = list) for (bool all = false; !all;) { all = DeviceIoControl(h, 0x90073, (IntPtr)(&from), 8, (IntPtr)l, 65536, out got, null); if (!all && Marshal.GetLastWin32Error() != 234) break; long at = l[1]; for (int i = 0, n = *(int*)l; i < n; at = l[2 + 2 * i++]) { runs.Add(l[2 + 2 * i] - at); runs.Add(l[3 + 2 * i]); } from = at; } return runs; } finally { CloseHandle(h); }
@@ -167,15 +193,16 @@ class Engine {
 
   public void Look(IEnumerable<string> only) {
     Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); lock (maps) maps.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find(); cut = Cut; if (cut != null) foreach (var p in cut) Add(p, "mine");
-    List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x != null) foreach (var p in x.Halves()) if (Win.Finish(p)) Mended++; foreach (var p in x.Torn()) { int was = Win.Mend(p, false); if (was == 1) Mended++; else if (was == 2) { Broken++; BrokenAt = p; } } }
+    List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x != null) foreach (var p in x.Halves()) Tally(p.Substring(0, p.LastIndexOf(".more-ssd-", StringComparison.Ordinal)), Win.Finish(p)); foreach (var f in x.Torn()) Tally(f.Key, Win.Mend(f.Key, f.Value, false)); }
     Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = ""; if (!Stop && Broken == 0 && cut != null && There(cut)) Cut = null; cut = null;
   }
   // The folders being squeezed are written down while it works. If they are still there at the next look, the power went out, and every file in them is checked,
   // even if the table of the drive says that nothing is wrong.
   static bool There(IEnumerable<string> all) { return all.All(p => Directory.Exists(Path.GetPathRoot(p))); } // or was the drive pulled out?
   string[] cut; const string Place = @"SOFTWARE\DownloadMoreSSD";
-  static string[] Cut { get { try { using (var k = Registry.LocalMachine.OpenSubKey(Place)) return k == null ? null : k.GetValue("Working") as string[]; } catch { return null; } }
-    set { try { if (value == null) Registry.LocalMachine.DeleteSubKey(Place, false); else using (var k = Registry.LocalMachine.CreateSubKey(Place)) { k.SetValue("Working", value); k.Flush(); } } catch { } } }
+  static readonly RegistryKey[] books = { Registry.LocalMachine, Registry.CurrentUser }; // the second one is for when there is no administrator
+  static string[] Cut { get { var all = new List<string>(); foreach (var b in books) try { using (var k = b.OpenSubKey(Place)) if (k != null) all.AddRange(k.GetValue("Working") as string[] ?? new string[0]); } catch { } return all.Count == 0 ? null : all.ToArray(); }
+    set { foreach (var b in books) try { if (value == null) b.DeleteSubKey(Place, false); else using (var k = b.CreateSubKey(Place)) { k.SetValue("Working", value); k.Flush(); return; } } catch { } } }
 
   // One index for each drive, made when it is first needed. After squeezing it is out of date and made again.
   readonly Dictionary<string, Index> maps = new Dictionary<string, Index>(StringComparer.OrdinalIgnoreCase); Index walked; int walking;
@@ -213,8 +240,8 @@ class Engine {
       if (f.Size <= 8192 || f.Size < Least && f.Takes >= f.Size || (f.Attr & (Sparse | Secret | Old)) != 0 || f.Written > w.Fresh || Leave.Contains(Ext(f.Name))) continue;
       // A file can have several names (conda does this a lot). It takes up room once, so it counts once.
       if (!twins.TryAdd((ulong)f.Id ^ (ulong)char.ToUpperInvariant(d[0]) << 56, 1)) continue;
-      var p = d + "\\" + f.Name; long full = Win.Round(f.Size), real = f.Real >= 0 ? Math.Min(full, Win.Round(f.Real)) : f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
-      if (cut != null && f.Size >= Least) { int was = Win.Mend(p, true); if (was == 1) { Interlocked.Increment(ref Mended); real = full; } else if (was == 2) { Interlocked.Increment(ref Broken); BrokenAt = p; continue; } }
+      var p = d + "\\" + f.Name; int was = cut != null && f.Size >= Least ? Win.Mend(p, f.Id, true) : 0; Tally(p, was); if (was == 2) continue;
+      long full = Win.Round(f.Size), real = was == 1 ? full : f.Real >= 0 ? Math.Min(full, Win.Round(f.Real)) : f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
       if (real < full) { done += full - real; held += real; found.Add(new KeyValuePair<string, long>(p, -full)); } else if (f.Size >= Least) { size += full; found.Add(new KeyValuePair<string, long>(p, full)); } }
     Interlocked.Add(ref Seen, seen); if (found.Count > 0) lock (w) { w.Files.AddRange(found); it.Size += size; it.Done += done; it.Kept += held; }
   }
@@ -241,13 +268,16 @@ class Engine {
 
   // What gives most goes first, whichever program it is in: 5% of the files hold 86% of the bytes, so most of the room comes early.
   public void Work(HashSet<int> ids, bool back, bool every = false) {
-    Stop = false; Failed = Busy = 0; todo = over = mark = 0; Began = DateTime.UtcNow; Phase = back ? "back" : "work"; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).ToList(); var all = new List<KeyValuePair<Job, KeyValuePair<string, long>>>();
+    Stop = Tired = false; Failed = Busy = 0; todo = over = mark = 0; Began = DateTime.UtcNow; Phase = back ? "back" : "work"; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).ToList(); var all = new List<KeyValuePair<Job, KeyValuePair<string, long>>>();
     lock (Items) foreach (var it in Items) it.Got = it.Worked = 0; foreach (var it in list) { var job = new Job { It = it, Worth = back ? it.Done / Math.Max(1.0, it.Done + it.Kept) : it.Save / Math.Max(1.0, it.Size) }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
     // Trust, but check: 200 files, spread over everything, go first and are read in full before and after. Or every single one, if that is what you want.
     proofs.Clear(); Proved = Wrong = 0; if (!back) { var some = every ? all : all.Where(x => x.Value.Value <= 16 << 20).ToList(); if (every) proofs.UnionWith(all.Select(x => x.Value.Key)); else for (int i = 0; i < 200 && i < some.Count; i++) proofs.Add(some[(int)((long)i * some.Count / Math.Min(200, some.Count))].Value.Key); }
-    if (!back) Cut = list.SelectMany(i => i.Roots).ToArray(); Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
-    lock (maps) maps.Clear(); walked = null; Win.Awake(false); if (!back && There(list.SelectMany(i => i.Roots))) Cut = null; Ended = DateTime.UtcNow; Now = ""; Phase = "done";
+    if (!back) Cut = list.SelectMany(i => i.Roots).ToArray(); Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop && Low()) Stop = Tired = true; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
+    lock (maps) maps.Clear(); walked = null; foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) Win.Flush(d); Win.Awake(false); if (!back && There(list.SelectMany(i => i.Roots))) Cut = null; Ended = DateTime.UtcNow; Now = ""; Phase = "done";
   }
+  void Tally(string p, int was) { if (was == 1) Interlocked.Increment(ref Mended); else if (was == 2) { Interlocked.Increment(ref Broken); BrokenAt = p; } }
+  // A laptop that dies in the middle leaves a broken file behind, so it does not get that far.
+  public static int? Pretend; public bool Tired; static bool Low() { var p = System.Windows.Forms.SystemInformation.PowerStatus; return (Pretend ?? (p.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Offline ? p.BatteryLifePercent * 100 : 100)) < 20; }
   readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong, Mended, Broken; public string BrokenAt;
   // A file's contents as one number, and when it was last written to: if its owner wrote to it in between, there is nothing to compare.
   public static string Print(string p) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16)) using (var h = new System.Security.Cryptography.SHA256Cng()) return File.GetLastWriteTimeUtc(p).Ticks + " " + BitConverter.ToString(h.ComputeHash(s)); } catch { return null; } }

@@ -17,7 +17,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Download More SSD")]
 [assembly: AssemblyProduct("Download More SSD")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")] // without it, .NET refuses paths over 260 letters
 
 static class App {
   static readonly Engine engine = new Engine(); static string[] only; static string key, host; static int watching, busy, turn; static bool admin; static volatile bool seenOnce; static string note = ""; static Form top;
@@ -29,7 +30,7 @@ static class App {
     if (!admin && opt("no-admin") == null) try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, string.Join(" ", args.Select(a => "\"" + a + "\"")) + " --no-admin") { Verb = "runas", UseShellExecute = true }); return; } catch (System.ComponentModel.Win32Exception) { }
     if (Environment.OSVersion.Version.Major < 10 && !File.Exists(Path.Combine(Environment.SystemDirectory, "WofUtil.dll"))) { MessageBox.Show("This needs Windows 10 or 11.", "Download More SSD"); return; }
     bool first; using (new Mutex(true, "DownloadMoreSSD" + opt("key"), out first)) { if (!first) { MessageBox.Show("It is already open.", "Download More SSD"); return; }
-      var random = new byte[16]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(random); key = opt("key") ?? BitConverter.ToString(random).Replace("-", ""); if (opt("folders") != null) only = opt("folders").Split(';');
+      var random = new byte[16]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(random); key = opt("key") ?? BitConverter.ToString(random).Replace("-", ""); if (opt("battery") != null) Engine.Pretend = int.Parse(opt("battery")); if (opt("folders") != null) only = opt("folders").Split(';');
       var door = new TcpListener(IPAddress.Loopback, int.Parse(opt("port") ?? "0")); door.Start(); host = "127.0.0.1:" + ((IPEndPoint)door.LocalEndpoint).Port;
       Run(Look); Go(() => { while (true) { var c = door.AcceptTcpClient(); Go(() => { try { using (c) Answer(c); } catch { } }); } });
       if (opt("no-window") == null) Show("http://" + host + "/#" + key); Go(Leave);
@@ -38,6 +39,7 @@ static class App {
   static void Look() {
     engine.Look(only); int m = engine.Mended, b = engine.Broken; if (m > 0) note = "The power went out in the middle of an earlier run, or the program was cut off. " + (m == 1 ? "One file could not be read any more. It is" : m + " files could not be read any more. They are") + " whole again.";
     if (b > 0) note = (note + " " + (b == 1 ? "One file is" : b + " files are") + " broken, for example " + engine.BrokenAt + ". " + (admin ? "Please repair or reinstall that program." : "Start this again and say yes to the administrator question to mend it.")).Trim(); }
+  static void Work(HashSet<int> ids, bool back, bool every) { engine.Work(ids, back, every); if (engine.Tired) note = "The battery is nearly empty, so this stopped. What is done stays done. Plug in the charger and start again."; }
   static void Go(ThreadStart f) { new Thread(f) { IsBackground = true }.Start(); }
   static bool Run(ThreadStart f) { if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return false; note = ""; Go(() => { try { f(); } catch (Exception e) { note = "Something went wrong: " + e.Message; engine.Phase = "ready"; } finally { busy = 0; turn++; } }); return true; }
 
@@ -73,7 +75,7 @@ static class App {
       Send(s, "200 OK", "application/json", new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(engine.See(q[0], only == null ? null : only[0], at, Math.Max(0, Math.Min(3650, days)), q[3].Length > 80 ? q[3].Substring(0, 80) : q[3]))); return; }
     if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
     var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
-    switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(Look); break; case "stop": engine.Stop = true; break;
+    switch (say[0]) { case "go": ok = Run(() => Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => Work(ids, true, false)); break; case "again": ok = Run(Look); break; case "stop": engine.Stop = true; break;
       case "open": int line; var p2 = say.Length > 2 && int.TryParse(say[2], out line) ? engine.PathOf(say[1], only == null ? null : only[0], line) : null; ok = p2 != null && !p2.Contains('"'); if (ok) Process.Start("explorer.exe", "/select,\"" + p2 + "\""); break;
       case "add": ok = Run(() => { string p = null; top.Invoke((Action)(() => { top.Show(); top.Activate(); using (var d = new FolderBrowserDialog { Description = "Pick a folder with programs, games or projects", ShowNewFolderButton = false }) if (d.ShowDialog(top) == DialogResult.OK) p = d.SelectedPath; top.Hide(); })); if (p != null) note = engine.AddFolder(p) ?? ""; }); break; default: ok = false; break; }
     Send(s, ok ? "200 OK" : "409 Conflict", "text/plain", ok ? "ok" : "busy");

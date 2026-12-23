@@ -78,8 +78,8 @@ sealed unsafe class Index {
 
   // Files a power cut left marked as squeezed while their old bytes are still there.
   // Copies this program was still putting in place when the power went out.
-  public IEnumerable<string> Halves() { for (int i = 0; i < length.Length; i++) if (length[i] > Win.Left.Length && Name(i).EndsWith(Win.Left, StringComparison.Ordinal)) yield return Path(i); }
-  public IEnumerable<string> Torn() { for (int i = 0; i < length.Length; i++) if (squeezed[i] && held[i] && length[i] > 0) yield return Path(i); }
+  public IEnumerable<string> Halves() { for (int i = 0; i < length.Length; i++) if (length[i] > Win.Half.Length && (Name(i).EndsWith(Win.Half, StringComparison.Ordinal) || Name(i).EndsWith(Win.Whole, StringComparison.Ordinal))) yield return Path(i); }
+  public IEnumerable<KeyValuePair<string, long>> Torn() { for (int i = 0; i < length.Length; i++) if (squeezed[i] && held[i] && length[i] > 0) yield return new KeyValuePair<string, long>(Path(i), i); }
 
   // The same list Windows would give for a folder. Sizes on the drive are in it, so nobody has to open the files.
   readonly ConcurrentDictionary<string, int> met = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
