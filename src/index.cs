@@ -57,7 +57,7 @@ sealed unsafe class Index {
   public static Index Walk(string root, Action<int> tell) {
     var x = new Index(root); var found = new List<KeyValuePair<int, Win.Entry>>(); var todo = new ConcurrentStack<KeyValuePair<int, string>>(); todo.Push(new KeyValuePair<int, string>(0, x.Root)); int open = 1;
     var crew = Enumerable.Range(0, Math.Max(4, Math.Min(16, Environment.ProcessorCount))).Select(k => new Thread(() => { KeyValuePair<int, string> d; while (Thread.VolatileRead(ref open) > 0) { if (!todo.TryPop(out d)) { Thread.Sleep(1); continue; } try {
-      foreach (var e in Win.List(d.Value)) { if ((e.Attr & 0x400) != 0 && (e.Attr & 0x10) != 0) continue; var f = e; var p = d.Value + "\\" + f.Name; if ((f.Attr & 0x10) != 0) f.Takes = f.Size = 0; else if (f.Takes < f.Size) f.Takes = Math.Max(0, Win.OnDisk(p)); int me; lock (found) { found.Add(new KeyValuePair<int, Win.Entry>(d.Key, f)); me = found.Count; } int seen = Interlocked.Increment(ref x.Seen); if (seen % 4096 == 0) tell(seen); if ((f.Attr & 0x10) != 0) { Interlocked.Increment(ref open); todo.Push(new KeyValuePair<int, string>(me, p)); } } } finally { Interlocked.Decrement(ref open); } } }) { IsBackground = true }).ToList();
+      foreach (var e in Win.List(d.Value)) { if ((e.Attr & 0x400) != 0 && (e.Attr & 0x10) != 0) continue; var f = e; var p = d.Value + "\\" + f.Name; if ((f.Attr & 0x10) != 0) f.Takes = f.Size = 0; else if (f.Takes < f.Size) f.Takes = Math.Max(0, Win.OnDisk(p)); int me; lock (found) { found.Add(new KeyValuePair<int, Win.Entry>(d.Key, f)); me = found.Count; } int seen = Interlocked.Increment(ref x.Seen); if (seen % 4096 == 0) tell(seen); if ((f.Attr & 0x10) != 0) { Interlocked.Increment(ref open); todo.Push(new KeyValuePair<int, string>(me, p)); } } } catch (Exception) { } finally { Interlocked.Decrement(ref open); } } }) { IsBackground = true }).ToList();
     foreach (var t in crew) t.Start(); foreach (var t in crew) t.Join(); x.Room(found.Count + 1); x.Top = 0; x.attr[0] = 0x10; x.length[0] = 1; var pen = new Pen(); fixed (char* dot = ".") x.name[0] = x.Write(pen, dot, 1);
     for (int i = 0; i < found.Count; i++) { var e = found[i].Value; int me = i + 1; x.parent[me] = found[i].Key; x.length[me] = (byte)e.Name.Length; fixed (char* s = e.Name) x.name[me] = x.Write(pen, s, e.Name.Length); x.size[me] = e.Size; x.room[me] = e.Takes; x.attr[me] = e.Attr; x.made[me] = Seconds(e.Made); x.wrote[me] = Seconds(e.Written); }
     x.Tree(); return x;
@@ -76,9 +76,9 @@ sealed unsafe class Index {
   public string Path(int i) { var s = new StringBuilder(Name(i)); for (int guard = 0; i != Top && guard < 512; guard++) { i = parent[i]; s.Insert(0, Name(i) + "\\"); } return s.ToString(); }
   bool Real(int i) { return i == Top || i > 0 && i < length.Length && length[i] > 0; }
 
-  // Files a power cut left marked as squeezed while their old bytes are still there.
   // Copies this program was still putting in place when the power went out.
-  public IEnumerable<string> Halves() { for (int i = 0; i < length.Length; i++) if (length[i] > Win.Half.Length && (Name(i).EndsWith(Win.Half, StringComparison.Ordinal) || Name(i).EndsWith(Win.Whole, StringComparison.Ordinal))) yield return Path(i); }
+  public IEnumerable<KeyValuePair<string, long>> Halves() { for (int i = 0; i < length.Length; i++) if (length[i] > Win.Half.Length && (Name(i).EndsWith(Win.Half, StringComparison.Ordinal) || Name(i).EndsWith(Win.Whole, StringComparison.Ordinal))) yield return new KeyValuePair<string, long>(Path(i), parent[i]); }
+  // Files a power cut left marked as squeezed while their old bytes are still there.
   public IEnumerable<KeyValuePair<string, long>> Torn() { for (int i = 0; i < length.Length; i++) if (squeezed[i] && held[i] && length[i] > 0) yield return new KeyValuePair<string, long>(Path(i), i); }
 
   // The same list Windows would give for a folder. Sizes on the drive are in it, so nobody has to open the files.

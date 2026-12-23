@@ -18,6 +18,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Download More SSD")]
 [assembly: AssemblyProduct("Download More SSD")]
 [assembly: AssemblyVersion("1.1.0.0")]
+[assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)] // never from the folder it was downloaded to
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")] // without it, .NET refuses paths over 260 letters
 
 static class App {
@@ -77,7 +78,7 @@ static class App {
     if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
     var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
     switch (say[0]) { case "go": ok = Run(() => Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => Work(ids, true, false)); break; case "again": ok = Run(Look); break; case "stop": engine.Stop = true; break;
-      case "open": int line; var p2 = say.Length > 2 && int.TryParse(say[2], out line) ? engine.PathOf(say[1], only == null ? null : only[0], line) : null; ok = p2 != null && !p2.Contains('"'); if (ok) Process.Start("explorer.exe", "/select,\"" + p2 + "\""); break;
+      case "open": int line; var p2 = say.Length > 2 && int.TryParse(say[2], out line) ? engine.PathOf(say[1], only == null ? null : only[0], line) : null; ok = p2 != null && !p2.Contains('"'); if (ok) Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + p2 + "\""); break;
       case "add": ok = Run(() => { string p = null; top.Invoke((Action)(() => { top.Show(); top.Activate(); using (var d = new FolderBrowserDialog { Description = "Pick a folder with programs, games or projects", ShowNewFolderButton = false }) if (d.ShowDialog(top) == DialogResult.OK) p = d.SelectedPath; top.Hide(); })); if (p != null) note = engine.AddFolder(p) ?? ""; }); break; default: ok = false; break; }
     Send(s, ok ? "200 OK" : "409 Conflict", "text/plain", ok ? "ok" : "busy");
   }

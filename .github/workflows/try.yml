@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: .\build.cmd
+      - shell: pwsh
+        run: |
+          Get-MpComputerStatus -ErrorAction SilentlyContinue | Format-List RealTimeProtectionEnabled, AntivirusEnabled
+          foreach ($i in 1..4) { node -e "const t=Date.now();import('./test/run.mjs').then(async m=>{const a=await m.run('C:/hostedtoolcache');console.log('start '+(Date.now()-t)+' ms');await a.close()})" }
       - run: node --test --test-force-exit test/engine.test.mjs
       - run: node test/often.mjs
   cut:
