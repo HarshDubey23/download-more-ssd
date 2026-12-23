@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync, chmodSync, openSync, closeSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync, chmodSync, openSync, closeSync, realpathSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,14 +23,14 @@ async function listen() { live = new AbortController(); const r = await fetch(ba
 let first, now;
 
 before(async () => {
-  box = mkdtempSync(join(tmpdir(), 'more-ssd-')); mkdirSync(join(box, 'Editor')); copyFileSync(process.execPath, join(box, 'Editor', 'editor.exe')); utimesSync(join(box, 'Editor', 'editor.exe'), old, old);
+  box = mkdtempSync(join(realpathSync.native(tmpdir()), 'more-ssd-')); mkdirSync(join(box, 'Editor')); copyFileSync(process.execPath, join(box, 'Editor', 'editor.exe')); utimesSync(join(box, 'Editor', 'editor.exe'), old, old);
   const words = 'the quick brown fox jumps over the lazy dog '; for (let i = 0; i < 400; i++) put(`Editor/code/part ${i}.js`, (words + i + '\n').repeat(200 + i * 7));
   put('Editor/ünïcode/日本語 नमस्ते.txt', words.repeat(9000)); const ro = put('Editor/readonly.dll', words.repeat(9000)); chmodSync(ro, 0o444); const twin = put('Editor/one.dll', words.repeat(20000)); linkSync(twin, join(box, 'Editor', 'two.dll'));
   put('Editor/' + 'deep/'.repeat(50) + 'end.txt', words.repeat(5000));
   put('Mixed/noise.bin', randomBytes(3 << 20)); put('Mixed/text.txt', words.repeat(60000)); put('Mixed/photo.jpg', words.repeat(9000)); put('Mixed/driver.sys', words.repeat(9000)); put('Mixed/state.vscdb', words.repeat(9000)); put('Mixed/User Data/history', words.repeat(9000)); put('Mixed/tiny.txt', 'small'); put('Mixed/little.txt', words.repeat(1300)); writeFileSync(join(box, 'Mixed', 'fresh.txt'), words.repeat(9000));
   put('Streamer/dstorage.dll', words.repeat(9000)); put('Streamer/world.dat', words.repeat(60000)); put('Small/a.txt', words);
   execFileSync('cmd', ['/c', 'mklink', '/J', join(box, 'Editor', 'elsewhere'), join(box, 'Streamer')]);
-  first = print(); app = spawn(exe, ['--no-admin', '--no-window', '--port', String(port), '--key', 'test', '--folders', box]); app.gone = new Promise(r => app.on('exit', r)); await wait(700); await listen(); await until(s => s.turn === 1);
+  first = print(); app = spawn(exe, ['--no-admin', '--no-window', '--port', String(port), '--key', 'test', '--folders', box]); app.gone = new Promise(r => app.on('exit', r)); for (let i = 0; ; i++) try { await wait(200); await listen(); break; } catch (e) { if (i > 100) throw e; } await until(s => s.turn === 1);
 });
 after(async () => { live?.abort(); if (app && app.exitCode === null) app.kill(); await wait(300); rmSync(box, { recursive: true, force: true }); });
 

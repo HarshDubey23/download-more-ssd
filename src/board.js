@@ -14,7 +14,9 @@ export function lay(list, x, y, w, h, out = []) {
 }
 
 export function board(canvas, on) {
-  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false }); renderer.toneMapping = NeutralToneMapping; renderer.toneMappingExposure = 1; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap;
+  // Without a graphics card (virtual machines, remote desktops) the processor has to draw: smaller, no shadows, fewer pictures a second, so that the buttons and the work never wait for it.
+  const card = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }), soft = !card; card?.getExtension('WEBGL_lose_context')?.loseContext();
+  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: !soft, powerPreference: 'high-performance', preserveDrawingBuffer: false }); renderer.toneMapping = NeutralToneMapping; renderer.toneMappingExposure = 1; renderer.shadowMap.enabled = !soft; renderer.shadowMap.type = PCFShadowMap;
   const scene = new Scene(), camera = new PerspectiveCamera(24, 1, 1, 600), stick = new Group(), tilt = new Group(); tilt.add(stick); scene.add(tilt);
   // A studio of white panels, only ever seen as reflections in the gold and on the chips.
   const studio = new Scene(), pane = (c, k, x, y, z, w, h) => { const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(c).multiplyScalar(k) })); m.position.set(x, y, z); m.lookAt(0, 0, 0); studio.add(m); };
@@ -76,12 +78,12 @@ export function board(canvas, on) {
   }
   function chaff(dt) { let n = 0; for (const b of bit) { if (b.s <= 0) continue; b.v.y -= 85 * dt; b.p.addScaledVector(b.v, dt); b.a += dt * 14; if (b.p.y < .2 && b.v.y < 0) { b.p.y = .2; b.v.set(b.v.x * .35, -b.v.y * .28, b.v.z * .35); } b.s -= dt * .95; if (b.s <= 0) continue; dummy.position.copy(b.p); dummy.rotation.set(b.a, b.a * .7, 0); dummy.scale.setScalar(Math.min(1, b.s * 3)); dummy.updateMatrix(); bits.setMatrixAt(n++, dummy.matrix); } dummy.scale.set(1, 1, 1); dummy.rotation.set(0, 0, 0); bits.count = n; bits.instanceMatrix.needsUpdate = true; flying = n; awake = Math.max(awake, 4); }
 
-  let last = performance.now(), look = new Vector2(), eye = new Vector2(), size = new Vector2(), sharp = 2, pace = 16, awake = 60, key = '', away = 1;
+  let last = performance.now(), look = new Vector2(), eye = new Vector2(), size = new Vector2(), sharp = soft ? .6 : 2, pace = 16, awake = 60, key = '', away = 1;
   function fit() { const cw = canvas.clientWidth, full = canvas.clientHeight, { top, ch } = on.room(); if (!cw || ch < 1 || (cw === size.x && ch * 1e4 + top === size.y)) return; size.set(cw, ch * 1e4 + top); renderer.setPixelRatio(Math.min(devicePixelRatio, sharp)); renderer.setSize(cw, full, false); camera.aspect = cw / ch; camera.setViewOffset(cw, ch, 0, -top, cw, full); // the board sits in the free space, the press may use the whole window
      const was = upright; upright = cw < ch * .9; if (was !== upright && chips.size) { lines(); print(told); } stick.rotation.y = upright ? Math.PI / 2 : 0; const need = upright ? [W * 1.32, L * 1.3] : [L * 1.09, W * 1.7], t = Math.tan(camera.fov * Math.PI / 360); away = Math.max(need[1] / 2 / t, need[0] / 2 / t / camera.aspect); camera.updateProjectionMatrix(); awake = 60; }
 
   function frame(now) {
-    requestAnimationFrame(frame); fit(); const gone = now - last, dt = Math.min(.033, gone / 1000); last = now; if (awake <= 0 || document.hidden) return; awake--; if (gone < 250) pace += (gone - pace) * .04; if (pace > 36 && sharp > .75) { sharp = sharp > 1 ? 1 : .75; if (sharp < 1) sun.castShadow = false; pace = 16; size.set(0, 0); }
+    requestAnimationFrame(frame); const gone = now - last; if (soft && gone < 100) return; fit(); const dt = Math.min(soft ? .05 : .033, gone / 1000); last = now; if (awake <= 0 || document.hidden) return; awake--; pace += (Math.min(gone, 250) - pace) * .04; if (pace > 36 && sharp > .75) { sharp = sharp > 1 ? 1 : .75; if (sharp < 1) sun.castShadow = false; pace = 16; size.set(0, 0); }
     eye.lerp(look, 1 - Math.exp(-4 * dt)); if (eye.distanceTo(look) > .002) awake = Math.max(awake, 3); const lean = still.matches ? 0 : 1; tilt.rotation.set(eye.y * .05 * lean, (upright ? 0 : -.065) + eye.x * .05 * lean, -eye.x * .03 * lean); camera.position.set(eye.x * 5 * lean, away * .9, away * .43 + eye.y * 3 * lean); camera.lookAt(0, 0, 0); if (shake > .01) { shake *= Math.exp(-11 * dt); camera.position.x += Math.sin(now * .09) * shake * .55; camera.position.y += Math.sin(now * .13) * shake * .8; awake = Math.max(awake, 4); }
     if (job.c || press.visible || told.press) pound(dt); if (flying) chaff(dt);
     let k = 0; for (const c of chips.values()) { const ease = 1 - Math.exp(-9 * dt); let move = false; for (const [a, b] of [['x', 'tx'], ['y', 'ty'], ['w', 'tw'], ['h', 'th']]) { const d = c[b] - c[a]; if (Math.abs(d) > .002) { c[a] += d * ease; move = true; } else c[a] = c[b]; }

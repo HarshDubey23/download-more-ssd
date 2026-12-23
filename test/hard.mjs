@@ -4,12 +4,12 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, wait } from './run.mjs';
 
-const box = mkdtempSync(join(tmpdir(), 'more-ssd-hard-')), old = new Date('2024-05-06T07:08:09Z'), admin = spawnSync('fltmc').status === 0, node = readFileSync(process.execPath), report = [];
+const box = mkdtempSync(join(realpathSync.native(tmpdir()), 'more-ssd-hard-')), old = new Date('2024-05-06T07:08:09Z'), admin = spawnSync('fltmc').status === 0, node = readFileSync(process.execPath), report = [];
 const fill = (root, programs, files, size) => { for (let p = 0; p < programs; p++) { const d = join(root, 'Program ' + p); mkdirSync(d, { recursive: true }); for (let i = 0; i < files; i++) { const n = size(i), f = join(d, `${i}.dll`); writeFileSync(f, i % 9 === 8 ? randomBytes(n) : Buffer.concat([node.subarray((p * files + i) * 700001 % (node.length - n), (p * files + i) * 700001 % (node.length - n) + n)]), { flush: true }); utimesSync(f, old, old); } } };
 const print = root => Object.fromEntries(readdirSync(root, { withFileTypes: true, recursive: true }).filter(f => f.isFile() && /\.dll$/.test(f.name)).map(f => { const p = join(f.parentPath, f.name); return [p, createHash('sha256').update(readFileSync(p)).digest('hex') + ' ' + statSync(p).mtimeMs]; }));
 const disk = text => { const f = join(box, 'disk.txt'); writeFileSync(f, text.join('\r\n')); return execFileSync('diskpart', ['/s', f], { encoding: 'utf8' }); };
