@@ -1,8 +1,9 @@
 import { board, gb } from './board.js';
 import { demo } from './demo.js';
+import { inside } from './inside.js';
 
 const $ = id => document.getElementById(id), key = /^#[0-9A-Za-z]{4,}$/.test(location.hash) && location.hostname === '127.0.0.1' ? location.hash.slice(1) : '', live = !!key, off = new Set(), sum = (l, f) => l.reduce((n, i) => n + f(i), 0);
-let s, view, engine, aim = 0, asked = '', groups = [], gone = false;
+let s, view, engine, aim = 0, asked = '', groups = [], gone = false, map = { on: false };
 
 const can = i => i.save > 5e6 && !i.why, picked = () => s.items.filter(i => can(i) && !off.has(i.id)), room = i => i.size + i.kept + i.done;
 const say = (a, b = '') => { if ($('say').textContent !== a) $('say').textContent = a; if ($('sub').textContent !== b) $('sub').textContent = b; };
@@ -23,8 +24,9 @@ const small = () => s.items.filter(i => can(i) && !off.has(i.id) && i.size < 2.5
 let main = '', armed = false, carry = 0, every = false;
 
 function tell(next) {
-  const first = !s, was = s?.phase; s = next; if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
+  const first = !s, was = s?.phase; s = next; if (map.on) { if (s.phase === 'ready' || s.phase === 'done') return; map.out(); } if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
   const hurt = s.phase === 'ready' && (s.broken || s.mended); if (s.note && s.note !== asked) { asked = s.note; if (!hurt) note(asked); } else if (!s.note) asked = ''; draw(); const save = sum(picked(), i => i.save), run = sum(s.items, i => i.got), rest = aim - Math.abs(carry + run); if (!($('far').hidden = s.phase !== 'work' && s.phase !== 'back')) { $('bar').value = s.part ?? Math.abs(carry + run) / (aim || 1); $('togo').textContent = 'To go: ' + [!live || rest > 5e7 ? gb(Math.max(0, rest)) : '', live ? time() : ''].filter(Boolean).join(', '); } const got = carry + run, plus = $('plus'), where = live ? 'This SSD' : 'This made-up laptop', act = (what, text, on) => { main = what; label(text, on); };
+  $('look').hidden = s.phase !== 'ready' && s.phase !== 'done';
   if (s.phase === 'look') { const so = sum(s.items.filter(can), i => i.save); say(so > 5e7 ? `${gb(so)} found so far` : 'Looking for the SSD you already own', live ? `${s.seen.toLocaleString('en')} files so far${s.now ? `, now ${s.now}` : ''}. Nothing is being changed.` : 'A made-up laptop, to show how it goes.'); plus.textContent = ''; act('arm', armed ? 'Starts by itself' : 'Start when ready'); only(); }
   else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `What gives most goes first. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); act('stop', 'Stop'); only(...(view ? ['hush'] : [])); }
   else if (s.phase === 'back') { say('Putting everything back', `${s.now ? `Now ${s.now}.` : ''}`); plus.textContent = gb(Math.abs(run)); act('stop', 'Stop'); only(); }
@@ -43,11 +45,13 @@ function tell(next) {
   }
   if ($('pick').open) rows(); over(...last); wide();
 }
+// The big title. Inside the drive it is the name of the folder.
+function title(name, size) { if ($('title').textContent !== name) { $('title').textContent = name; at = 0; } $('plus').textContent = size; wide(); }
 // The title is squeezed like the programs: the more room the number needs, the less it takes.
 let ends, at = 0;
 function wide() {
   const top = $('top'), h = top.firstElementChild, w = innerWidth, room = top.clientWidth - 2 * parseFloat(getComputedStyle(top).paddingLeft), alone = getComputedStyle(top).flexDirection === 'column'; if (at !== w) { at = w; const probe = h.cloneNode(true); probe.style.cssText = 'position:absolute;visibility:hidden;transition:none;width:max-content'; top.append(probe); ends = [50, 100, 150].map(s => { probe.style.fontStretch = s + '%'; return probe.offsetWidth; }); probe.remove(); }
-  const n = $('plus').textContent ? $('plus').offsetWidth : 0, free = room - (alone || !n ? 0 : n + w * .035), [a, b, c] = ends, s = free < b ? 50 + 50 * (free - a) / (b - a) : 100 + 50 * (free - b) / (c - b); document.documentElement.style.setProperty('--squeeze', Math.max(50, Math.min(150, n ? Math.min(s, 118 - 60 * Math.min(1, Math.abs(carry + sum(s0(), i => i.got)) / (aim || 1))) : s)).toFixed(1) + '%');
+  const n = $('plus').textContent ? $('plus').offsetWidth : 0, free = room * .985 - (alone || !n ? 0 : n + w * .035), [a, b, c] = ends, s = free < b ? 50 + 50 * (free - a) / (b - a) : 100 + 50 * (free - b) / (c - b); document.documentElement.style.setProperty('--squeeze', Math.max(50, Math.min(150, n && !map.on ? Math.min(s, 118 - 60 * Math.min(1, Math.abs(carry + sum(s0(), i => i.got)) / (aim || 1))) : s)).toFixed(1) + '%');
 }
 const s0 = () => s?.items ?? []; addEventListener('resize', wide);
 
@@ -57,9 +61,9 @@ const start = l => { try { air ??= new AudioContext(); air.resume(); } catch { }
 $('every').onclick = () => { every = !every; tell(s); };
 $('one').onclick = () => start([small()]);
 $('go').onclick = () => {
-  if (gone) return; if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get') return $('get').scrollIntoView(); const l = picked(); if (l.length) start(l);
+  if (gone) return; if (map.on) return map.act(); if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get') return $('get').scrollIntoView(); const l = picked(); if (l.length) start(l);
 };
-$('choose').onclick = () => { rows(); $('pick').showModal(); }; $('shut').onclick = () => $('pick').close(); $('pick').onclick = e => { if (e.target === $('pick')) $('pick').close(); }; $('add').hidden = !live; $('add').onclick = () => { $('pick').close(); give('add'); };
+$('choose').onclick = () => { if (map.on) map.rows(); else { $('pt').textContent = 'Programs on this SSD'; $('pt').nextElementSibling.textContent = 'What each takes now, and what it would take. Untick the ones to leave alone.'; $('add').hidden = !live; rows(); } $('pick').showModal(); }; $('shut').onclick = () => $('pick').close(); $('pick').onclick = e => { if (e.target === $('pick')) $('pick').close(); }; $('add').onclick = () => { $('pick').close(); give('add'); };
 $('again').onclick = () => { carry += Math.max(0, sum(s.items, i => i.got)); give('again'); }; $('save').onclick = () => picture(); $('back').onclick = () => { const l = s.items.filter(i => i.done > 0), need = sum(l, i => i.done); if (live && need > s.free - 1e9) return note(`Putting everything back needs ${gb(need)}, and ${s.drive} has ${gb(s.free)} free. Make some room first.`); carry = 0; aim = need; give('back ' + l.map(i => i.id)); };
 function flip(list, on) { for (const i of list) on ? off.delete(i.id) : off.add(i.id); tell(s); }
 
@@ -85,12 +89,13 @@ async function picture() {
 }
 
 async function listen() {
-  const head = { 'X-Key': key }; engine = { do: text => fetch('/do', { method: 'POST', headers: head, body: text }).then(r => r.ok, () => false) };
+  const head = { 'X-Key': key }; engine = { do: text => fetch('/do', { method: 'POST', headers: head, body: text }).then(r => r.ok, () => false), see: (...q) => fetch('/see', { method: 'POST', headers: head, body: q.map(x => String(x).replace(/\n/g, ' ')).join('\n') }).then(r => r.ok ? r.json() : null).catch(() => null) };
   for (let miss = 0; miss < 5; miss++) { try { const r = await fetch('/live', { headers: head }); if (!r.ok) break; let rest = ''; for await (const part of r.body.pipeThrough(new TextDecoderStream())) { rest += part; const l = rest.split('\n'); rest = l.pop(); if (l.length) { miss = 0; tell(JSON.parse(l.at(-1))); } } } catch { } await new Promise(r => setTimeout(r, 400)); }
-  gone = true; s ??= { phase: '', items: [] }; say('The program behind this window has closed', 'Open Download More SSD again to go on. Whatever was squeezed stays squeezed and works.'); label('Closed', false); only();
+  if (map.on) map.out(); gone = true; $('look').hidden = true; s ??= { phase: '', items: [] }; say('The program behind this window has closed', 'Open Download More SSD again to go on. Whatever was squeezed stays squeezed and works.'); label('Closed', false); only();
 }
 
 document.fonts.load('600 40px Anybody').then(() => document.fonts.ready).then(() => {
-  try { view = board($('board'), { over, pick, slam, room: () => ({ top: $('hold').offsetTop, ch: $('hold').offsetHeight }) }); } catch { $('board').hidden = true; note('This computer cannot draw the SSD, but everything works. See “Choose programs”.'); }
-  if (live) listen(); else { $('read').hidden = false; $('wrong').hidden = /Windows/.test(navigator.userAgent); engine = demo(tell); } globalThis.more = { view: () => view, state: () => s, off };
+  try { view = board($('board'), { over: (...a) => map.on ? map.over(...a) : over(...a), pick: id => map.on ? map.pick(id) : pick(id), slam, room: () => ({ top: $('hold').offsetTop, ch: $('hold').offsetHeight }) }); } catch { $('board').hidden = true; note('This computer cannot draw the SSD, but everything works. See “Choose programs”.'); }
+  map = inside({ $, live, view: () => view, engine: () => engine, state: () => s, say, title, label, only, note, leave: () => { title('Download more SSD', ''); tell(s); } });
+  if (live) listen(); else { $('read').hidden = false; $('wrong').hidden = /Windows/.test(navigator.userAgent); engine = demo(tell); } globalThis.more = { view: () => view, state: () => s, off, map: () => map };
 });

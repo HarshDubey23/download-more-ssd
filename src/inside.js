@@ -1,0 +1,51 @@
+// Inside the drive: each folder is a chip, and a click opens it. This part only looks. It cannot delete, move or change anything.
+import { gb } from './board.js';
+
+// What people find on a full drive and do not recognise.
+const known = [[/^hiberfil\.sys$/i, 'Windows keeps your memory here while it hibernates, and for a faster start. Turning hibernation off removes it.'], [/^pagefile\.sys$/i, 'Extra memory for Windows, which picks the size by itself.'], [/^swapfile\.sys$/i, 'Extra memory for Store apps.'], [/^windows\.old$/i, 'Your previous Windows, kept after an update. Storage settings can remove it, under Temporary files.'],
+  [/^winsxs$/i, 'What Windows needs to update and repair itself. Never delete it by hand.'], [/^softwaredistribution$/i, 'Where Windows Update keeps its downloads.'], [/^installer$/i, 'Programs need this to update and to uninstall. Leave it alone.'], [/^driverstore$/i, 'Every driver Windows has kept, old ones too.'], [/^system volume information$/i, 'Restore points. System Protection sets how much they may take.'], [/^\$recycle\.bin$/i, 'The Recycle Bin. Emptying it frees this.'], [/^\$mft$/i, 'The table with a line for each file on this drive.'], [/^\$/, 'Belongs to the drive itself.'],
+  [/\.vhdx?$/i, 'A virtual drive, often from Docker, WSL or a virtual machine. It grows, but does not shrink by itself.'], [/^node_modules$/i, 'Packages of a code project. The package manager can bring them back.'], [/^(temp|tmp)$/i, 'Temporary files. Storage settings can clear them.'], [/^(.*[ ._-])?(cache|caches|cacheddata|gpucache)$/i, 'A cache: copies that a program makes again when it needs them.'], [/\.(ost|pst)$/i, 'A mailbox of Outlook.'], [/^appdata$/i, 'Where your programs keep their data and settings.'], [/^programdata$/i, 'Data that programs share between everyone on this PC.'], [/\.(iso|img)$/i, 'A copy of a disc. Often only needed once.'], [/\.dmp$/i, 'What was in memory when something crashed.']];
+const about = name => known.find(([r]) => r.test(name))?.[1] ?? '';
+const skin = i => i.folder ? 'chip' : /\.(vhdx?|iso|img|zip|rar|7z|cab|msi|tar|gz|pak|bak|wim|esd)$/i.test(i.name) ? 'box' : /\.(mp4|mkv|mov|avi|webm|mp3|wav|flac|jpe?g|png|heic|raw|psd|pdf|docx?|xlsx?|pptx?|txt)$/i.test(i.name) ? 'paper' : 'can';
+const many = (n, one = 'file') => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
+
+export function inside({ $, live, view, engine, state, say, title, label, only, note, leave }) {
+  let on = false, d = null, drive = '', days = 0, word = '', turn = 0, last = [null], typing;
+  const chain = x => [...x.up.map(u => u.id), x.id], asked = () => days > 0 || word !== '', span = () => days === 1 ? 'in the last day' : `in the last ${days} days`;
+  const button = (text, f, more = {}) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick: f, ...more }); return b; };
+
+  async function go(id = -1, scan = false) {
+    const mine = ++turn; let r; for (let n = 0; ; n++) {
+      r = await engine().see(drive || state().drive, id, days, word); if (mine !== turn || !on) return; if (!r) { note('The drive could not be read. Try again in a moment.'); if (!d) out(); return; } if (r.wait === undefined) break;
+      say('Reading the whole drive', `${r.wait.toLocaleString('en')} files so far.${state().admin ? '' : ' With administrator permission this takes seconds.'}`); await new Promise(f => setTimeout(f, 300)); if (mine !== turn || !on) return; }
+    const was = d; d = { ...r.at, drive: r.drive, drives: r.drives, free: r.free }; drive = r.drive; let into, from; if (was && was.drive === d.drive && was.id !== d.id) { const a = chain(was), b = chain(d); if (b.includes(was.id)) into = 'm' + b[b.indexOf(was.id) + 1]; else if (a.includes(d.id)) from = 'm' + a[a.indexOf(d.id) + 1]; }
+    const hot = asked(), top = Math.max(1, d.restHot, ...d.items.map(i => i.hot)), warm = n => hot ? n > 0 ? .16 + .84 * Math.sqrt(n / top) : 0 : null, list = d.items.filter(i => i.room > 0).map(i => ({ id: 'm' + i.id, name: i.name, v: i.room, k: 1, left: hot ? i.hot : i.room, skin: skin(i), lid: i.lid, heat: warm(i.hot) }));
+    if (d.rest > 0) list.push({ id: 'r' + d.id, name: many(d.others, 'more').replace(/s$/, ''), v: d.rest, k: 1, left: hot ? d.restHot : d.rest, skin: 'rest', heat: warm(d.restHot) }); if (d.top && d.free > 0) list.push({ id: 'free', name: 'Free', v: d.free, k: 1, left: d.free, skin: 'free' });
+    view()?.show(list, { inside: true, hot, scan, into, from, lines: true, text: live ? d.drive : 'MADE-UP LAPTOP' }); words(); over(null);
+  }
+
+  function words() {
+    const hot = asked(), here = d.top ? 'on this drive' : `in ${d.name}`; title(d.name, hot ? (days ? '+' : '') + gb(d.hot) : gb(d.room)); $('stage').classList.toggle('hot', hot);
+    if (days) say(d.hits ? `${gb(d.hot)} came or changed here ${span()}` : `Nothing new here ${span()}`, d.hits ? `${many(d.hits)}. The hotter a chip glows, the more of it is new.` : '');
+    else if (word) say(d.hits ? `${gb(d.hot)} here with “${word}” in the name` : `Nothing here with “${word}” in the name`, d.hits ? `${many(d.hits)}. The hotter a chip glows, the more of it is in there.` : 'Try a shorter word, or go up a folder.');
+    else say(d.room > 0 ? 'Click a chip to open it' : 'This folder is empty', `${many(d.files)} ${here}. ${about(d.name) || 'This only looks: nothing here can be deleted or changed.'}`);
+    const up = d.up.length > 4 ? [d.up[0], null, ...d.up.slice(-2)] : d.up; $('path').replaceChildren(...up.map(u => u ? button(u.name.split('\\').pop(), () => go(u.id)) : Object.assign(document.createElement('span'), { textContent: '…' })), Object.assign(document.createElement('b'), { textContent: d.name.split('\\').pop() }), ...(d.top ? d.drives.filter(x => x !== d.drive).map(x => button(x, () => { drive = x; d = null; go(); }, { className: 'other' })) : []));
+    const l = hot ? d.best.slice(0, 5) : []; $('best').hidden = !l.length; $('best').replaceChildren(...l.map(b => { const li = document.createElement('li'), e = button('', () => go(b.folder ? b.id : b.up), { title: b.path }); e.append(Object.assign(document.createElement('span'), { textContent: b.path.slice(d.path.length + 1).split('\\').slice(-2).join(' / ') }), Object.assign(document.createElement('i'), { textContent: gb(b.room) })); li.append(e); return li; }));
+    for (const b of $('when').children) b.setAttribute('aria-pressed', +b.dataset.days === days); label(live ? 'Show in Explorer' : 'Do this on your PC'); only('leave', 'choose'); if ($('pick').open) rows();
+  }
+
+  const open = id => engine().do(`open ${drive} ${id}`).then(ok => ok || note('Windows would not open that.'));
+  function rows() { $('pt').textContent = d.name; $('pt').nextElementSibling.textContent = `${gb(d.room)} in ${many(d.files)}. Biggest first.`; $('add').hidden = true;
+    $('list').replaceChildren(...d.items.map(i => { const li = document.createElement('li'), b = button('', () => i.folder ? go(i.id) : live && open(i.id), { className: 'row' }); b.append(Object.assign(document.createElement('span'), { textContent: i.name }), Object.assign(document.createElement('i'), { textContent: gb(asked() ? i.hot : i.room) })); const why = about(i.name); if (why) b.append(Object.assign(document.createElement('small'), { textContent: why })); li.append(b); return li; })); }
+  const over = (id, x, y) => { last = [id, x, y]; const t = $('tip'), i = d?.items.find(i => 'm' + i.id === id), rest = d && id === 'r' + d.id, free = id === 'free'; t.hidden = !(i || rest || free); if (t.hidden) return; const b = document.createElement('b'), hot = asked(); b.textContent = i ? i.name : rest ? `${many(d.others, 'smaller one')}` : 'Free'; const bits = i ? [`${gb(i.room)}${i.folder ? ` in ${many(i.files)}` : ''}.`, hot && i.hot ? `${gb(i.hot)} ${days ? 'of it is new' : 'of it matches'}.` : '', about(i.name), i.folder ? 'Click to open.' : live ? 'Click to show it in Explorer.' : ''] : [free ? `${gb(d.free)} of gold that nothing sits on.` : `${gb(d.rest)} together.`];
+    t.replaceChildren(b, bits.filter(Boolean).join(' ')); const r = t.getBoundingClientRect(); t.style.transform = `translate(${Math.max(10, Math.min(innerWidth - r.width - 10, x + 16))}px,${Math.max(10, Math.min(innerHeight - r.height - 10, y + 18))}px)`; };
+  const pick = id => { const i = d?.items.find(i => 'm' + i.id === id); if (!i) return; if (i.folder) go(i.id); else if (live) open(i.id); };
+
+  function out() { if (!on) return; on = false; turn++; days = 0; word = ''; $('word').value = ''; d = null; drive = ''; $('stage').classList.remove('hot'); $('stage').classList.remove('map'); for (const e of ['path', 'lens', 'best']) $(e).hidden = true; $('choose').textContent = 'Choose programs'; $('list').replaceChildren(); $('tip').hidden = true; if ($('pick').open) $('pick').close(); leave(); }
+  const back = () => { if (word || days) { word = ''; days = 0; $('word').value = ''; go(d?.id); } else if (d?.up.length) go(d.up.at(-1).id); else out(); };
+  $('look').onclick = () => { on = true; $('stage').classList.add('map'); for (const e of ['path', 'lens']) $(e).hidden = false; $('path').replaceChildren(); $('choose').textContent = 'Show as a list'; $('list').replaceChildren(); $('look').hidden = true; only('leave'); label('Reading', false); say('Reading the whole drive', live ? 'Nothing is being changed.' : 'A made-up drive, to show how it goes.'); go(); };
+  $('leave').onclick = out; $('when').onclick = e => { const n = +e.target.dataset?.days; if (!n || !d) return; days = days === n ? 0 : n; word = ''; $('word').value = ''; go(d.id, true); };
+  $('word').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { const w = $('word').value.trim(), fresh = !asked(); if (w === word || !d) return; word = w; days = 0; go(d.id, fresh); }, 220); };
+  addEventListener('keydown', e => { if (!on || $('pick').open || e.ctrlKey || e.altKey || e.metaKey) return; if (e.key === 'Escape' || (e.key === 'Backspace' && e.target !== $('word'))) { e.preventDefault(); back(); } else if (e.key === '/' && e.target !== $('word')) { e.preventDefault(); $('word').focus(); } });
+  return { get on() { return on; }, over, pick, out, rows, act: () => live ? d && open(d.id) : $('get').scrollIntoView(), see: () => d };
+}
