@@ -70,7 +70,7 @@ The old bytes are still on the drive, though. Start the program again after a po
 
 This was tested in two ways:
 
-- A virtual drive was [pulled out in the middle of the work 360 times](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51341017140). 113 files broke, and all 113 came back exactly as they were.
+- A virtual drive was [pulled out in the middle of the work 432 times](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51346389527), half of them while it was putting everything back. 83 files broke, and all 83 came back exactly as they were.
 - 32 files were broken by hand, with a squeezed copy that was missing, empty or nonsense. Some were read-only, hidden, in many pieces, had two names or a very long path. All 32 came back on Windows 11, Server 2022 and Server 2025.
 
 Until you start it again, a program that needs such a file may not open. On a laptop it stops by itself when the battery is under 20% and the charger is not plugged in.
