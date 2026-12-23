@@ -1,0 +1,12 @@
+name: try
+on: { push: { branches: [try] } }
+permissions: { contents: read }
+jobs:
+  cut:
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025, windows-11-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize /unsafe /platform:anycpu /out:try\cut.exe /reference:System.Core.dll src\engine.cs try\cut.cs
+      - run: node try/cut.mjs
