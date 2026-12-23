@@ -11,7 +11,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: .\build.cmd
-      - run: node --test --test-name-pattern="map of" test/hard.mjs
-        if: always()
-      - run: node --test --test-name-pattern="power cut|another tool|killed|full drive" test/hard.mjs
-        if: always()
+      - run: node --test --test-force-exit --test-timeout=420000 --test-name-pattern="map of" test/hard.mjs
+        if: "!cancelled()"
+      - run: node --test --test-force-exit --test-timeout=420000 --test-name-pattern="power cut|another tool|killed|full drive" test/hard.mjs
+        if: "!cancelled()"
