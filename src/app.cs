@@ -68,9 +68,13 @@ static class App {
     if (h("X-Key") != key || (h("Origin") != "" && h("Origin") != "http://" + host)) { Send(s, "403 Forbidden", "text/plain", "no"); return; }
     if (what[0] == "GET" && what[1] == "/live") { c.SendTimeout = 0; Interlocked.Increment(ref watching); seenOnce = true; try { // A window that is too slow to read, or asleep in the background, is still open: wait for it.
         Write(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"); string last = null; for (int quiet = 0; ; quiet++) { var now = State(); if (now != last || quiet >= 10) { Write(s, now + "\n"); last = now; quiet = 0; } Thread.Sleep(200); } } finally { Interlocked.Decrement(ref watching); } }
+    // The drive, the line, how many days, and a word to look for: one on each line.
+    if (what[0] == "POST" && what[1] == "/see") { var q = Encoding.UTF8.GetString(body, 0, got).Split('\n'); int at = -1, days = 0; if (q.Length < 4 || !int.TryParse(q[1], out at) || !int.TryParse(q[2], out days)) { Send(s, "400 Bad Request", "text/plain", "no"); return; }
+      Send(s, "200 OK", "application/json", new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(engine.See(q[0], only == null ? null : only[0], at, Math.Max(0, Math.Min(3650, days)), q[3].Length > 80 ? q[3].Substring(0, 80) : q[3]))); return; }
     if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
     var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
     switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(Look); break; case "stop": engine.Stop = true; break;
+      case "open": int line; var p2 = say.Length > 2 && int.TryParse(say[2], out line) ? engine.PathOf(say[1], only == null ? null : only[0], line) : null; ok = p2 != null && !p2.Contains('"'); if (ok) Process.Start("explorer.exe", "/select,\"" + p2 + "\""); break;
       case "add": ok = Run(() => { string p = null; top.Invoke((Action)(() => { top.Show(); top.Activate(); using (var d = new FolderBrowserDialog { Description = "Pick a folder with programs, games or projects", ShowNewFolderButton = false }) if (d.ShowDialog(top) == DialogResult.OK) p = d.SelectedPath; top.Hide(); })); if (p != null) note = engine.AddFolder(p) ?? ""; }); break; default: ok = false; break; }
     Send(s, ok ? "200 OK" : "409 Conflict", "text/plain", ok ? "ok" : "busy");
   }

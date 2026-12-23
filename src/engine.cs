@@ -54,31 +54,35 @@ static class Win {
   // 0: nothing wrong with it. 1: it was broken and is whole again. 2: it is broken and could not be mended.
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetDiskFreeSpaceW(string root, out uint sectors, out uint bytes, out uint free, out uint total);
   public static unsafe int Mend(string p) {
-    var runs = new List<long>(); var h = Open(p); if (h == None) return 0; int got; // pairs: how many clusters, and where on the drive
-    try { var about = stackalloc byte[64]; if (!DeviceIoControl(h, 0x90310, IntPtr.Zero, 0, (IntPtr)about, 64, out got, null)) return 0;
-      var list = new long[8192]; long from = 0; fixed (long* l = list) for (bool all = false; !all;) { all = DeviceIoControl(h, 0x90073, (IntPtr)(&from), 8, (IntPtr)l, 65536, out got, null); if (!all && Marshal.GetLastWin32Error() != 234) break; long at = l[1]; for (int i = 0, n = *(int*)l; i < n; at = l[2 + 2 * i++]) { runs.Add(l[2 + 2 * i] - at); runs.Add(l[3 + 2 * i]); } from = at; }
-    } finally { CloseHandle(h); }
-    if (!runs.Where((x, i) => i % 2 == 1 && x >= 0).Any()) return 0; // the old bytes are gone, so it was squeezed to the end
+    var h = Open(p); if (h == None) return 0; int got; try { var about = stackalloc byte[64]; if (!DeviceIoControl(h, 0x90310, IntPtr.Zero, 0, (IntPtr)about, 64, out got, null)) return 0; } finally { CloseHandle(h); }
+    var runs = Where(p); if (runs == null || !runs.Where((x, i) => i % 2 == 1 && x >= 0).Any()) return 0; // the old bytes are gone, so it was squeezed to the end
     h = CreateFileW(Long(p), 0x10000, 0, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h == None) return 0; CloseHandle(h); // somebody has it open: it may be being squeezed right now
     var part = new byte[1 << 20]; try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) while (s.Read(part, 0, part.Length) > 0) { } return 0; } catch (Exception e) { int why = Marshal.GetHRForException(e) & 0xFFFF; if (why != 343 && (why < 4440 || why > 4450)) return 0; }
     var copy = p + ".mending"; try {
       uint sectors, bytes, free, total; if (!GetDiskFreeSpaceW(p.Substring(0, 3), out sectors, out bytes, out free, out total)) return 2; long cluster = (long)sectors * bytes, left = new FileInfo(p).Length;
-      var drive = CreateFileW(@"\\.\" + p.Substring(0, 2), 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (drive == None) return 2;
-      using (var from = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(drive, true), FileAccess.Read, 1)) using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1)) {
+      using (var from = Raw(p.Substring(0, 2))) using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1)) {
         for (int i = 0; i < runs.Count && left > 0; i += 2) { if (runs[i + 1] < 0) return 2; from.Position = runs[i + 1] * cluster; for (long n = runs[i] * cluster; n > 0 && left > 0; n -= got) { got = from.Read(part, 0, (int)Math.Min(n, part.Length)); if (got <= 0) return 2; to.Write(part, 0, (int)Math.Min(got, left)); left -= Math.Min(got, left); } }
         if (left > 0) return 2; to.Flush(true); }
       File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(p)); File.Replace(copy, p, null, true); return 1; // in one step: at any moment there is a whole file
     } catch { return 2; } finally { try { File.Delete(copy); } catch { } }
   }
+  // Where a file lies on the drive, in pairs: how many clusters, and from which one on.
+  public static unsafe List<long> Where(string p) {
+    var h = Open(p); if (h == None) return null; var runs = new List<long>(); int got; try { var list = new long[8192]; long from = 0; fixed (long* l = list) for (bool all = false; !all;) { all = DeviceIoControl(h, 0x90073, (IntPtr)(&from), 8, (IntPtr)l, 65536, out got, null); if (!all && Marshal.GetLastWin32Error() != 234) break; long at = l[1]; for (int i = 0, n = *(int*)l; i < n; at = l[2 + 2 * i++]) { runs.Add(l[2 + 2 * i] - at); runs.Add(l[3 + 2 * i]); } from = at; } return runs; } finally { CloseHandle(h); }
+  }
+  // The drive itself, to read from only. Needs an administrator.
+  public static FileStream Raw(string drive) { var h = CreateFileW(@"\\.\" + drive, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h == None) throw new IOException("The drive cannot be read."); return new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(h, true), FileAccess.Read, 1); }
+  // How long a line of its table is, how big a cluster, and how long the table.
+  public static unsafe long[] Volume(string drive) { var h = CreateFileW(@"\\.\" + drive, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h == None) return null; try { var b = stackalloc byte[128]; int got; return DeviceIoControl(h, 0x90064, IntPtr.Zero, 0, (IntPtr)b, 128, out got, null) && got >= 96 ? new long[] { *(int*)(b + 48), *(int*)(b + 44), *(long*)(b + 56) } : null; } finally { CloseHandle(h); } }
 
   [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint how);
   public static void Awake(bool on) { SetThreadExecutionState(on ? 0x80000001 : 0x80000000); } // no falling asleep half way
 
   // Reads a folder's list, sizes and all, without opening the files in it. Opening each one wakes the virus scanner: 40 times slower.
-  public struct Entry { public string Name; public long Written, Size, Takes, Id; public uint Attr; }
+  public struct Entry { public string Name; public long Made, Written, Size, Takes, Id, Real; public uint Attr; } // Real: what it takes on the drive, if that is known, or -1
   public static unsafe List<Entry> List(string d) {
     var list = new List<Entry>(); var h = CreateFileW(Long(d), 1, 7, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h == None) return list; var room = new byte[65536];
-    try { fixed (byte* b = room) while (GetFileInformationByHandleEx(h, 10, b, room.Length)) for (byte* e = b; ; e += *(uint*)e) { var n = new string((char*)(e + 104), 0, *(int*)(e + 60) / 2); if (n != "." && n != "..") list.Add(new Entry { Name = n, Written = *(long*)(e + 24), Size = *(long*)(e + 40), Takes = *(long*)(e + 48), Attr = *(uint*)(e + 56), Id = *(long*)(e + 96) }); if (*(uint*)e == 0) break; } } finally { CloseHandle(h); } return list;
+    try { fixed (byte* b = room) while (GetFileInformationByHandleEx(h, 10, b, room.Length)) for (byte* e = b; ; e += *(uint*)e) { var n = new string((char*)(e + 104), 0, *(int*)(e + 60) / 2); if (n != "." && n != "..") list.Add(new Entry { Name = n, Real = -1, Made = *(long*)(e + 8), Written = *(long*)(e + 24), Size = *(long*)(e + 40), Takes = *(long*)(e + 48), Attr = *(uint*)(e + 56), Id = *(long*)(e + 96) }); if (*(uint*)e == 0) break; } } finally { CloseHandle(h); } return list;
   }
 
   // How big would these bytes be? The same method, the same 8 KB pieces, in memory only.
@@ -148,15 +152,22 @@ class Engine {
   static void Share<T>(IEnumerable<T> list, Action<T> work) { var all = list.ToArray(); int head = 0, tail = all.Length, hired = 0; foreach (var t in Hire(Hands, () => { bool small = Interlocked.Increment(ref hired) % 4 == 0; while (true) { T x; lock (all) { if (head >= tail) return; x = all[small ? --tail : head++]; } work(x); } })) t.Join(); }
 
   public void Look(IEnumerable<string> only) {
-    Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find(); cut = Cut; if (cut != null) foreach (var p in cut) Add(p, "mine");
-    List<Item> list; lock (Items) list = Items.ToList(); Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = ""; if (!Stop && Broken == 0 && cut != null && There(cut)) Cut = null; cut = null;
+    Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); lock (maps) maps.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find();
+    List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x != null) foreach (var p in x.Torn()) { int was = Win.Mend(p); if (was == 1) Mended++; else if (was == 2) { Broken++; BrokenAt = p; } } }
+    Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = "";
   }
 
-  // The folders being squeezed are written down while it works. If they are still there at the next look, the power went out, and every file in them is checked.
-  static bool There(IEnumerable<string> all) { return all.All(p => Directory.Exists(Path.GetPathRoot(p))); } // or was the drive pulled out?
-  string[] cut; const string Place = @"SOFTWARE\DownloadMoreSSD";
-  static string[] Cut { get { try { using (var k = Registry.LocalMachine.OpenSubKey(Place)) return k == null ? null : k.GetValue("Working") as string[]; } catch { return null; } }
-    set { try { if (value == null) Registry.LocalMachine.DeleteSubKey(Place, false); else using (var k = Registry.LocalMachine.CreateSubKey(Place)) { k.SetValue("Working", value); k.Flush(); } } catch { } } }
+  // One index for each drive, made when it is first needed. After squeezing it is out of date and made again.
+  readonly Dictionary<string, Index> maps = new Dictionary<string, Index>(StringComparer.OrdinalIgnoreCase); Index walked; int walking;
+  Index Map(string p) { var d = p.Substring(0, 2); lock (maps) { Index x; if (!maps.TryGetValue(d, out x)) maps[d] = x = Index.Drive(d); return x; } }
+  // What is on the drive. Without the table that takes minutes, so it says how far it is and is asked again.
+  public object See(string drive, string folder, int at, int days, string text) {
+    if (Phase == "look") return new { wait = Seen }; var drives = folder != null ? new string[0] : DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).Select(d => d.Name.Substring(0, 2)).ToArray(); if (folder == null && !drives.Contains(drive)) drive = Path.GetPathRoot(Environment.SystemDirectory).Substring(0, 2);
+    var x = folder == null ? Map(drive) : null; var root = folder ?? drive; if (x == null) { x = walked; if (x == null || x.Root != root.TrimEnd('\\')) { if (Interlocked.CompareExchange(ref walking, 1, 0) == 0) new Thread(() => { try { steps = 0; walked = Index.Walk(root, n => steps = n); } finally { walking = 0; } }) { IsBackground = true }.Start(); return new { wait = (long)steps, slow = true }; } }
+    long free = 0; try { free = new DriveInfo(root.Substring(0, 1)).AvailableFreeSpace; } catch { } return new { drive = root.Substring(0, 2), drives, free, at = x.See(at, days, text) };
+  }
+  volatile int steps;
+  public string PathOf(string drive, string folder, int at) { var x = folder == null ? Map(drive) : null; x = x ?? walked; return x == null ? null : x.Path(at); }
 
   // All threads take folders from one pile, so a program with 100,000 files does not keep one of them busy while the others wait.
   sealed class Walk { public Item It; public long Fresh; public int Open, Tried; public double Rest; public bool Closed; public List<KeyValuePair<string, long>> Files = new List<KeyValuePair<string, long>>(); }
@@ -175,15 +186,14 @@ class Engine {
   const long Least = 65536;
   void Read(Walk w, string d, ConcurrentStack<KeyValuePair<Walk, string>> pile) {
     var it = w.It; Now = it.Name; var found = new List<KeyValuePair<string, long>>(); long size = 0, done = 0, held = 0; int seen = 0;
-    foreach (var f in Win.List(d)) {
+    foreach (var f in (Map(d) == null ? null : Map(d).List(d)) ?? Win.List(d)) {
       const uint Link = 0x400, Folder = 0x10, Away = 0x1000 | 0x40000 | 0x400000, Sparse = 0x200, Secret = 0x4000, Old = 0x800; if ((f.Attr & (Link | Away)) != 0) continue;
       if ((f.Attr & Folder) != 0) { var p2 = d + "\\" + f.Name; if (!NeverIn.Contains(f.Name) && !roots.Contains(p2)) { Interlocked.Increment(ref w.Open); Interlocked.Increment(ref folders); pile.Push(new KeyValuePair<Walk, string>(w, p2)); } continue; }
       seen++; if (f.Name.StartsWith("dstorage", StringComparison.OrdinalIgnoreCase)) it.Streams = true;
       if (f.Size <= 8192 || f.Size < Least && f.Takes >= f.Size || (f.Attr & (Sparse | Secret | Old)) != 0 || f.Written > w.Fresh || Leave.Contains(Ext(f.Name))) continue;
       // A file can have several names (conda does this a lot). It takes up room once, so it counts once.
       if (!twins.TryAdd((ulong)f.Id ^ (ulong)char.ToUpperInvariant(d[0]) << 56, 1)) continue;
-      var p = d + "\\" + f.Name; long full = Win.Round(f.Size), real = f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
-      if (cut != null && f.Size >= Least) { int was = Win.Mend(p); if (was == 1) { Interlocked.Increment(ref Mended); real = full; } else if (was == 2) { Interlocked.Increment(ref Broken); BrokenAt = p; continue; } }
+      var p = d + "\\" + f.Name; long full = Win.Round(f.Size), real = f.Real >= 0 ? Math.Min(full, Win.Round(f.Real)) : f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
       if (real < full) { done += full - real; held += real; found.Add(new KeyValuePair<string, long>(p, -full)); } else if (f.Size >= Least) { size += full; found.Add(new KeyValuePair<string, long>(p, full)); } }
     Interlocked.Add(ref Seen, seen); if (found.Count > 0) lock (w) { w.Files.AddRange(found); it.Size += size; it.Done += done; it.Kept += held; }
   }
@@ -214,8 +224,8 @@ class Engine {
     lock (Items) foreach (var it in Items) it.Got = it.Worked = 0; foreach (var it in list) { var job = new Job { It = it, Worth = back ? it.Done / Math.Max(1.0, it.Done + it.Kept) : it.Save / Math.Max(1.0, it.Size) }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
     // Trust, but check: 200 files, spread over everything, go first and are read in full before and after. Or every single one, if that is what you want.
     proofs.Clear(); Proved = Wrong = 0; if (!back) { var some = every ? all : all.Where(x => x.Value.Value <= 16 << 20).ToList(); if (every) proofs.UnionWith(all.Select(x => x.Value.Key)); else for (int i = 0; i < 200 && i < some.Count; i++) proofs.Add(some[(int)((long)i * some.Count / Math.Min(200, some.Count))].Value.Key); }
-    if (!back) Cut = list.SelectMany(i => i.Roots).ToArray(); Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
-    Win.Awake(false); if (!back && There(list.SelectMany(i => i.Roots))) Cut = null; Ended = DateTime.UtcNow; Now = ""; Phase = "done";
+    Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
+    lock (maps) maps.Clear(); walked = null; Win.Awake(false); Ended = DateTime.UtcNow; Now = ""; Phase = "done";
   }
   readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong, Mended, Broken; public string BrokenAt;
   // A file's contents as one number, and when it was last written to: if its owner wrote to it in between, there is nothing to compare.

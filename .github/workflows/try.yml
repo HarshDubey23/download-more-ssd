@@ -1,0 +1,17 @@
+name: try
+on: { push: { branches: [inside] } }
+permissions: { contents: read }
+jobs:
+  hard:
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025, windows-11-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: .\build.cmd
+      - run: node --test --test-name-pattern="map of" test/hard.mjs
+        if: always()
+      - run: node --test --test-name-pattern="power cut|another tool|killed|full drive" test/hard.mjs
+        if: always()

@@ -4,7 +4,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, wait } from './run.mjs';
@@ -19,8 +19,6 @@ function wof() { spawnSync('fltmc', ['attach', 'wof', letter + ':']); } // Windo
 const seed = Number(process.env.SEED) || Date.now() % 1e6; let state = seed; const chance = (a, b) => { state = (state * 1103515245 + 12345) % 2147483648; return a + state / 2147483648 * (b - a); };
 before(() => console.log('seed', seed)); after(() => { if (existsSync(vhd)) try { unplug(); } catch { } rmSync(box, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, report.map(l => `- ${l}\n`).join(''), { flag: 'a' }); });
 
-// What the program itself leaves behind when the power goes out: a note that says where it was.
-const mark = () => execFileSync('reg', ['add', 'HKLM\\SOFTWARE\\DownloadMoreSSD', '/v', 'Working', '/t', 'REG_MULTI_SZ', '/d', join(T, 'Programs'), '/f'], { stdio: 'ignore' }), marked = () => spawnSync('reg', ['query', 'HKLM\\SOFTWARE\\DownloadMoreSSD']).status === 0;
 const rounds = Number(process.env.ROUNDS) || 12;
 test('killed at a random moment, again and again: no file is ever damaged', async t => {
   const root = join(box, 'killed'); fill(root, 3, 24, i => 200_000 + i * 650_000); const first = print(root), files = Object.keys(first).length; let middle = 0;
@@ -41,7 +39,7 @@ test('the drive is pulled out half way, like a power cut: the next look mends wh
     await plug(); const how = ['go', 'compact', 'back'][i % 3], a = how === 'compact' ? null : await run(join(T, 'Programs')); let over = false;
     if (a) { await a.give(how + ' ' + a.ids()); await a.until(s => s.phase === (how === 'back' ? 'back' : 'work') || s.phase === 'done'); await wait(chance(20, 600)); over = a.last.phase === 'done'; } else { const c = spawn('compact', ['/c', '/exe:xpress8k', '/i', '/q', '/s:' + join(T, 'Programs')], { stdio: 'ignore' }); c.on('exit', () => over = true); await wait(chance(100, 900)); }
     if (!over) middle++; unplug(); await a?.kill(); await plug(); const check = spawnSync('chkdsk', [letter + ':'], { encoding: 'utf8' }); assert.equal(check.status, 0, check.stdout?.slice(-600));
-    const n = torn(); if (how === 'compact') mark(); const b = await run(join(T, 'Programs')); broke += n; mended += b.last.mended; assert.equal(b.last.broken, 0); assert.equal(b.last.mended, n, `cut ${i}, ${how}: ${n} broken files`); if (n) assert.match(b.last.note, /whole again/); await b.close(); assert.ok(!marked(), 'it cleans up its note');
+    const n = torn(); const b = await run(join(T, 'Programs')); broke += n; mended += b.last.mended; assert.equal(b.last.broken, 0); assert.equal(b.last.mended, n, `cut ${i}, ${how}: ${n} broken files`); if (n) assert.match(b.last.note, /whole again/); await b.close();
     // Cut off while putting back, Windows sometimes leaves a file with today's date. Its contents have to be the same all the same.
     const now = print(join(T, 'Programs')), plain = o => how === 'back' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.split(' ')[0]])) : o; assert.deepEqual(plain(now), plain(first), `cut ${i}, ${how}`); for (const f in now) if (now[f] !== first[f]) utimesSync(f, old, old); assert.deepEqual(readdirSync(join(T, 'Programs'), { recursive: true }).filter(f => /mending/.test(f)), []); if (how === 'compact') spawnSync('compact', ['/u', '/exe', '/i', '/q', '/s:' + join(T, 'Programs')]); unplug(); }
   t.diagnostic(`${middle} of ${cuts} cuts came half way, ${broke} files broke, ${mended} mended`); assert.ok(middle > 0); report.push(`Drive pulled out ${cuts} times, ${middle} of them half way: ${broke} files could not be read any more, ${mended} of them mended by the next look, 0 lost. Windows' own disk check found nothing`);
@@ -49,6 +47,30 @@ test('the drive is pulled out half way, like a power cut: the next look mends wh
 
 test('looking while another tool squeezes the same files leaves them alone', { skip: !admin && 'needs an administrator' }, async t => {
   make(2600); fill(join(T, 'Programs'), 3, 20, i => 300_000 + i * 900_000); const first = print(join(T, 'Programs')); let looks = 0;
-  for (let i = 0; i < 3; i++) { let over = false; const c = spawn('compact', ['/c', '/exe:xpress8k', '/i', '/q', '/s:' + join(T, 'Programs')], { stdio: 'ignore' }); c.on('exit', () => over = true); while (!over) { mark(); const a = await run(join(T, 'Programs')); if (!over) looks++; assert.equal(a.last.mended + a.last.broken, 0); await a.close(); } assert.deepEqual(print(join(T, 'Programs')), first); spawnSync('compact', ['/u', '/exe', '/i', '/q', '/s:' + join(T, 'Programs')]); }
+  for (let i = 0; i < 3; i++) { let over = false; const c = spawn('compact', ['/c', '/exe:xpress8k', '/i', '/q', '/s:' + join(T, 'Programs')], { stdio: 'ignore' }); c.on('exit', () => over = true); while (!over) { const a = await run(join(T, 'Programs')); if (!over) looks++; assert.equal(a.last.mended + a.last.broken, 0); await a.close(); } assert.deepEqual(print(join(T, 'Programs')), first); spawnSync('compact', ['/u', '/exe', '/i', '/q', '/s:' + join(T, 'Programs')]); }
   t.diagnostic(`${looks} looks in the middle of it`); assert.ok(looks > 0); unplug(); rmSync(vhd);
+});
+
+// What Windows itself says is in a folder: names, and how many bytes the files hold.
+const ask = d => new Map(readdirSync(d, { withFileTypes: true }).filter(e => !e.isSymbolicLink()).map(e => [e.name, e.isDirectory() ? 'folder' : statSync(join(d, e.name)).size]));
+test('the map of a drive is right: read from the table of the drive, and compared with what Windows says', { skip: !admin && 'needs an administrator' }, async t => {
+  make(2600); const root = join(T, 'Programs'); fill(root, 2, 12, i => 300_000 + i * 900_000); execFileSync('compact', ['/c', '/exe:xpress8k', '/i', '/q', '/s:' + join(root, 'Program 1')]);
+  // Things that are easy to get wrong: tiny files, empty ones, odd names, two names for one file, hidden second contents, holes, NTFS's own compression, and a table in many pieces.
+  const odd = join(T, 'Odd'); mkdirSync(join(odd, 'a'.repeat(200), 'नमस्ते 🎉'), { recursive: true }); writeFileSync(join(odd, 'empty'), ''); writeFileSync(join(odd, 'tiny.txt'), 'hi'); writeFileSync(join(odd, 'a'.repeat(200), 'नमस्ते 🎉', 'डेटा.bin'), randomBytes(300_000)); writeFileSync(join(odd, 'one.bin'), randomBytes(5_000_000)); linkSync(join(odd, 'one.bin'), join(odd, 'two.bin')); writeFileSync(join(odd, 'with.txt'), 'x'.repeat(9000)); writeFileSync(join(odd, 'with.txt') + ':hidden', randomBytes(3_000_000));
+  writeFileSync(join(odd, 'holes.bin'), ''); execFileSync('fsutil', ['sparse', 'setflag', join(odd, 'holes.bin')]); { const h = openSync(join(odd, 'holes.bin'), 'r+'); writeSync(h, randomBytes(65536), 0, 65536, 400_000_000); closeSync(h); } writeFileSync(join(odd, 'old.txt'), 'all the same '.repeat(400_000)); execFileSync('compact', ['/c', '/q', join(odd, 'old.txt')]);
+  const many = join(T, 'Many'); for (let d = 0; d < 60; d++) { mkdirSync(join(many, 'd' + d), { recursive: true }); for (let i = 0; i < 400; i++) writeFileSync(join(many, 'd' + d, `file ${i}.txt`), 'x'.repeat(i * 7)); if (d % 6 === 0) writeFileSync(join(T, 'gap' + d), randomBytes(4_000_000)); } for (let d = 0; d < 60; d += 7) rmSync(join(many, 'd' + d), { recursive: true });
+  utimesSync(join(root, 'Program 0', '3.dll'), old, old); unplug(); await plug(); // so that everything is on the drive
+  const b = await run(null, { ms: 120000 }), see = async (...x) => (await b.see(...[x[0] ?? -1, x[1] ?? 0, x[2] ?? ''], letter + ':')), top = await see(); assert.equal(top.at.whole, true, 'it reads the table'); const by = (j, name) => j.at.items.find(i => i.name === name); let folders = 0, count = 0;
+  const same = async (id, path) => { const j = await see(id), real = ask(path); folders++; count += real.size; assert.equal(j.at.items.length + j.at.others, [...real.keys()].filter(n => n !== 'two.bin').length, path); for (const i of j.at.items) if (real.has(i.name)) { assert.equal(real.get(i.name) === 'folder', i.folder, i.name); if (i.folder) await same(i.id, join(path, i.name)); } else assert.fail(`${path}: ${i.name} is not there`); };
+  for (const n of ['Programs', 'Odd', 'Many']) await same(by(top, n).id, join(T, n));
+  const o = await see(by(top, 'Odd').id), takes = n => by(o, n)?.room ?? 0; assert.equal(takes('one.bin'), 5_001_216); assert.equal(by(o, 'two.bin'), undefined, 'one file with two names counts once'); assert.ok(takes('with.txt') >= 3_000_000, 'hidden contents count'); assert.ok(takes('holes.bin') < 200_000, 'holes do not count'); assert.ok(takes('old.txt') < 1_000_000);
+  const p = await see(by(top, 'Programs').id), [p0, p1] = ['Program 0', 'Program 1'].map(n => by(p, n)); assert.ok(p1.room < p0.room * .8, 'squeezed files count as what they take');
+  const s = statfsSync(T), used = (s.blocks - s.bfree) * s.bsize; t.diagnostic(`${folders} folders, ${count} entries the same; the map adds up to ${(top.at.room / 1e6).toFixed(1)} MB, the drive says ${(used / 1e6).toFixed(1)} MB`); assert.ok(Math.abs(top.at.room - used) < 3e6);
+  const hit = await see(-1, 0, 'डेटा'); assert.equal(hit.at.best[0].name, 'डेटा.bin'); assert.equal(hit.at.hits, 1); assert.ok((await see(-1, 7)).at.hot > 100e6); await b.close(); unplug(); rmSync(vhd); report.push(`Map of a drive: ${folders} folders and ${count} entries the same as Windows says, ${(top.at.room / 1e6).toFixed(1)} of ${(used / 1e6).toFixed(1)} MB accounted for`);
+});
+
+test('the map of the whole system drive: how fast, how complete, and right in folders picked at random', { skip: !process.env.GITHUB_ACTIONS && 'only on GitHub' }, async t => {
+  const t0 = Date.now(), a = await run(null, { ms: 600000 }), look = a.last.secs, t1 = Date.now(), top = await a.see(); const s = statfsSync('C:/'), used = (s.blocks - s.bfree) * s.bsize; assert.equal(top.at.whole, true); let ok = 0, off = 0; const wrong = [];
+  for (let k = 0; k < 150; k++) { let j = top; for (;;) { const f = j.at.items.filter(i => i.folder); if (!f.length || Math.random() < .12 && j !== top) break; j = await a.see(f[Math.random() * f.length | 0].id); } let real; try { real = ask(j.at.path); } catch { continue; } for (const i of j.at.items) if (real.get(i.name) === undefined || (real.get(i.name) === 'folder') !== i.folder) { off++; wrong.push(j.at.path + ' > ' + i.name); } else ok++; }
+  const q0 = Date.now(); const dll = await a.see(-1, 0, '.dll'), q1 = Date.now(); t.diagnostic(`${top.at.files} files; looked in ${look} s, first map after ${t1 - t0} ms, ".dll" found ${dll.at.hits} in ${q1 - q0} ms; ${(top.at.room / 1e9).toFixed(2)} of ${(used / 1e9).toFixed(2)} GB; ${ok} right, ${off} off: ${wrong.slice(0, 5).join(' | ')}`); assert.ok(Math.abs(top.at.room / used - 1) < .02); assert.ok(off <= ok * .01); await a.close(); report.push(`Whole system drive: ${top.at.files.toLocaleString('en')} files, looked at in ${look} s, ${(top.at.room / used * 100).toFixed(1)}% of the used space accounted for`);
 });

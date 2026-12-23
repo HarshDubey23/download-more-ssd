@@ -11,6 +11,8 @@ export async function run(folders, { ms = 60000 } = {}) {
   me.until = async (ok, limit = ms) => { const end = Date.now() + limit; while (Date.now() < end) { if (me.last && ok(me.last)) return me.last; await wait(20); } throw new Error('waited too long: ' + JSON.stringify(me.last)?.slice(0, 300)); };
   me.give = async text => { const a = await fetch(base + '/do', { method: 'POST', body: text, headers: head }); if (a.status !== 200) throw new Error(text + ': ' + a.status); };
   me.order = async (text, limit) => { const t = me.last.turn; await me.give(text); return me.until(s => s.turn > t, limit); };
+  // The map: a folder by its line, how many days, a word to look for. It answers "wait" until it is ready.
+  me.see = async (at = -1, days = 0, text = '', drive = 'C:') => { for (;;) { const r = await fetch(base + '/see', { method: 'POST', headers: head, body: [drive, at, days, text].join('\n') }); if (r.status !== 200) throw new Error('see: ' + r.status); const j = await r.json(); if (j.wait === undefined) return j; await wait(100); } };
   me.ids = () => me.last.items.map(i => i.id).join(); me.kill = async () => { app.kill('SIGKILL'); await gone; live.abort(); }; me.close = async () => { live.abort(); await Promise.race([gone, wait(20000)]); app.kill(); };
   await me.until(s => s.turn >= 1); return me;
 }
