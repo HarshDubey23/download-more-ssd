@@ -8,7 +8,7 @@ The "download more RAM" joke, except this one works. One button, and the program
 
 On the laptop it was made on, it looked at 1.4 million files in about half a minute and found close to 40 GB in 93 programs. That number is an estimate until you press the button.
 
-Two programs have been squeezed there for real so far: Miniconda went from 7.4 to 3.1 GB, and Tableau from 1.9 to 0.9 GB in 51 seconds. Files on that drive were fingerprinted before and after each run (400 the first time, 550 the second), and every one of them is unchanged.
+What it has really done there so far: Miniconda went from 7.4 to 3.1 GB, Tableau from 1.9 to 0.9 GB, and a run over everything else won 13.2 GB in 11 minutes before it was stopped by hand, with about 22 GB still to go. The drive in that laptop was the slow part. Files were fingerprinted before and after each run (400 the first time, 550 since), and every one of them is unchanged.
 
 ## How it works
 
