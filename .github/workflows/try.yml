@@ -12,5 +12,3 @@ jobs:
         with: { node-version: 24 }
       - run: .\build.cmd
       - run: node --test --test-force-exit --test-timeout=240000 --test-name-pattern="made by hand" test/hard.mjs
-      - run: Get-Content C:\known.txt -TotalCount 15
-        if: always()

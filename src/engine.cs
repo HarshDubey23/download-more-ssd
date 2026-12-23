@@ -93,12 +93,11 @@ static class Win {
   // then where its bytes are, in pairs: how many clusters, and from which one on. Needs an administrator.
   static unsafe List<long> Known(string p, long id) {
     var h = CreateFileW(@"\\.\" + p.Substring(0, 2), 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h == None) return null; const long Number = 0xFFFFFFFFFFFF; id &= Number;
-    try { int got; var ask = stackalloc long[4]; ask[0] = 1 | 0x201FL << 32; ask[1] = 2; ask[2] = id; ask[3] = id | ~Number; var room = new byte[4 << 20]; fixed (byte* b = room) {
-        foreach (long flags in new[] { 0x201FL, 0x1FL, 0x209FL, 0x9FL, 0xFL }) foreach (long end in new[] { id | ~Number, id, id | 0x7FFFL << 48 }) { ask[0] = 1 | flags << 32; ask[1] = 2; ask[2] = id; ask[3] = end; bool ok = DeviceIoControl(h, 0x90277, (IntPtr)ask, 32, (IntPtr)b, room.Length, out got, null); File.AppendAllText(@"C:\known.txt", p + " " + flags.ToString("x") + " " + end.ToString("x") + " " + ok + " " + Marshal.GetLastWin32Error() + " got " + got + " " + BitConverter.ToString(room, 0, ok ? 600 : 0) + "\r\n"); }
+    try { int got; var ask = stackalloc long[4]; ask[0] = 1 | 0x209FL << 32; ask[1] = 2; ask[2] = id; ask[3] = id | ~Number; var room = new byte[4 << 20]; fixed (byte* b = room) {
         if (!DeviceIoControl(h, 0x90277, (IntPtr)ask, 32, (IntPtr)b, room.Length, out got, null) || got < 56 || *(int*)b == 0) return null; byte* f = b + *(int*)(b + 4), name = f + *(int*)(f + 24), s = f + *(int*)(f + 28); if ((*(long*)(f + 16) & Number) != id || name == f || s == f) return null;
         while (!string.Equals(new string((char*)(name + 24), 0, *(int*)(name + 16) / 2), Path.GetFileName(p), StringComparison.OrdinalIgnoreCase)) { if (*(int*)name == 0) return null; name += *(int*)name; }
-        while (*(int*)(s + 36) != 0x80 || new string((char*)(s + 48), 0, *(int*)(s + 44) / 2) != "::$DATA") { if (*(int*)(s + 4) == 0) return null; s += *(int*)(s + 4); }
-        if (*(int*)(s + 12) == 0 || *(int*)(s + 32) == 0 || *(int*)(f + 32) == 0) return null; byte* e = s + *(int*)(s + 12); var all = new List<long> { *(uint*)(f + 12), *(long*)(s + 24), *(long*)(s + *(int*)(s + 32) + 16), *(long*)(f + *(int*)(f + 32) + 16) };
+        while (*(int*)(s + 36) != 0x80 || *(int*)(s + 44) != 0) { if (*(int*)(s + 4) == 0) return null; s += *(int*)(s + 4); }
+        if (*(int*)(s + 12) == 0 || *(int*)(s + 32) == 0 || *(int*)(f + 32) == 0) return null; // no answer is better than a wrong one byte* e = s + *(int*)(s + 12); var all = new List<long> { *(uint*)(f + 12), *(long*)(s + 24), *(long*)(s + *(int*)(s + 32) + 16), *(long*)(f + *(int*)(f + 32) + 16) };
         long at = *(long*)(e + 16); for (int i = 0; i < *(int*)(e + 8); at = *(long*)(e + 24 + 16 * i++)) { all.Add(*(long*)(e + 24 + 16 * i) - at); all.Add(*(long*)(e + 32 + 16 * i)); } return all; } } finally { CloseHandle(h); }
   }
   // There is a whole list of errors for a squeezed file that is not all there, and Windows adds to it. So it is any error but the ones that have nothing to do with it:
