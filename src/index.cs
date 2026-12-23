@@ -77,6 +77,8 @@ sealed unsafe class Index {
   bool Real(int i) { return i == Top || i > 0 && i < length.Length && length[i] > 0; }
 
   // Files a power cut left marked as squeezed while their old bytes are still there.
+  // Copies this program was still putting in place when the power went out.
+  public IEnumerable<string> Halves() { for (int i = 0; i < length.Length; i++) if (length[i] > Win.Left.Length && Name(i).EndsWith(Win.Left, StringComparison.Ordinal)) yield return Path(i); }
   public IEnumerable<string> Torn() { for (int i = 0; i < length.Length; i++) if (squeezed[i] && held[i] && length[i] > 0) yield return Path(i); }
 
   // The same list Windows would give for a folder. Sizes on the drive are in it, so nobody has to open the files.

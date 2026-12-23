@@ -61,7 +61,7 @@ static class Win {
     // Now and then it can be read, but part of the squeezed copy was never written and comes back as zeros. This program leaves alone what changed in the last
     // hour, so in the folders it was working on the old bytes are the right ones.
     bool reads = !Unreadable(p, part); if (reads && !ours) return 0; int lost = reads ? 0 : 2;
-    var copy = p + ".mending"; try {
+    var copy = p + Left; try {
       uint sectors, bytes, free, total; if (!GetDiskFreeSpaceW(p.Substring(0, 3), out sectors, out bytes, out free, out total)) return lost; long cluster = (long)sectors * bytes, left = new FileInfo(p).Length;
       using (var from = Raw(p.Substring(0, 2))) using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1)) {
         for (int i = 0; i < runs.Count && left > 0; i += 2) { if (runs[i + 1] < 0) return lost; from.Position = runs[i + 1] * cluster; for (long n = runs[i] * cluster; n > 0 && left > 0; n -= got) { got = from.Read(part, 0, (int)Math.Min(n, part.Length)); if (got <= 0) return lost; to.Write(part, 0, (int)Math.Min(got, left)); left -= Math.Min(got, left); } }
@@ -70,6 +70,10 @@ static class Win {
       File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(p)); for (int i = 0; ; i++) try { File.Replace(copy, p, null, true); return 1; } catch (IOException) { if (i == 20) throw; Thread.Sleep(250); } // in one step: at any moment there is a whole file
     } catch { return lost; } finally { try { File.Delete(copy); } catch { } }
   }
+  // Windows puts the mended file in the place of the broken one in two steps: it moves the broken one away and then the mended one in. If the power goes out
+  // a second time right there, the name is empty and the finished copy lies next to it.
+  public const string Left = ".more-ssd-mending"; // nobody else calls a file like that, so what is called that is ours to remove
+  public static bool Finish(string copy) { var p = copy.Substring(0, copy.Length - Left.Length); try { if (File.Exists(p)) { File.Delete(copy); return false; } File.Move(copy, p); return true; } catch { return false; } }
   // There is a whole list of errors for a squeezed file that is not all there, and Windows adds to it. So it is any error but the ones that have nothing to do with it:
   // the file is gone, not allowed, in use, or held back by a virus scanner.
   static bool Unreadable(string p, byte[] part) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) while (s.Read(part, 0, part.Length) > 0) { } return false; } catch (Exception e) { return !new[] { 2, 3, 5, 32, 33, 225, 226 }.Contains(Marshal.GetHRForException(e) & 0xFFFF); } }
@@ -163,7 +167,7 @@ class Engine {
 
   public void Look(IEnumerable<string> only) {
     Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); lock (maps) maps.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find(); cut = Cut; if (cut != null) foreach (var p in cut) Add(p, "mine");
-    List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x != null) foreach (var p in x.Torn()) { int was = Win.Mend(p, false); if (was == 1) Mended++; else if (was == 2) { Broken++; BrokenAt = p; } } }
+    List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x != null) foreach (var p in x.Halves()) if (Win.Finish(p)) Mended++; foreach (var p in x.Torn()) { int was = Win.Mend(p, false); if (was == 1) Mended++; else if (was == 2) { Broken++; BrokenAt = p; } } }
     Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = ""; if (!Stop && Broken == 0 && cut != null && There(cut)) Cut = null; cut = null;
   }
   // The folders being squeezed are written down while it works. If they are still there at the next look, the power went out, and every file in them is checked,
