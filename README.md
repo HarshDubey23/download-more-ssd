@@ -22,7 +22,7 @@ Use those too. They delete things: temporary files, caches, old update files, th
 
 ## How long does it take?
 
-What gives most goes first, whichever program it is in. On that laptop 5% of the files hold 86% of the bytes, so most of the room comes early. You see the speed and the time left, you can stop at any time, and you can keep using the computer. Files under 64 KB are skipped: they are two thirds of all files and hold 3% of the room.
+What gives most goes first, whichever program it is in. On that laptop 5% of the files hold 86% of the bytes, so most of the room comes early. You always see how much is left and about how long it takes, you can stop at any time, and you can keep using the computer. Files under 64 KB are skipped: they are two thirds of all files and hold 3% of the room.
 
 ## What it costs
 

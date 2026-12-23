@@ -19,8 +19,6 @@ function draw() {
 
 const time = () => s.left < 0 ? 'working out the time' : s.left < 55 ? 'less than a minute' : `about ${s.left < 90 ? 'a minute' : s.left < 5400 ? Math.round(s.left / 60) + ' minutes' : Math.round(s.left / 3600) + ' hours'}`;
 const took = n => n < 90 ? `${Math.max(1, Math.round(n))} seconds` : `${Math.round(n / 60)} minutes`;
-// Download speed, over the last few seconds.
-let trail = []; const speed = got => { if (!live) return ''; const last = trail.at(-1); if (last && s.secs < last[0]) trail = []; if (!last || s.secs !== last[0]) trail.push([s.secs, got]); while (trail.length > 2 && s.secs - trail[0][0] > 6) trail.shift(); const [a, b] = [trail[0], trail.at(-1)]; return b[0] - a[0] > 1 && b[1] > a[1] ? `${Math.round((b[1] - a[1]) / (b[0] - a[0]) / 1e6)} MB/s. ` : ''; };
 const small = () => s.items.filter(i => can(i) && !off.has(i.id) && i.size < 2.5e9).sort((a, b) => b.save - a.save)[0]; // the one to try first
 let main = '', armed = false, carry = 0;
 
@@ -28,7 +26,7 @@ function tell(next) {
   const first = !s, was = s?.phase; s = next; if (s.phase === 'look' || first || was !== s.phase || groups.reduce((n, g) => n + g.of.length, 0) !== s.items.length) group(); else { const by = new Map(s.items.map(i => [i.id, i])); for (const g of groups) g.of = g.of.map(i => by.get(i.id) ?? i); }
   if (s.note && s.note !== asked) note(asked = s.note); else if (!s.note) asked = ''; draw(); const save = sum(picked(), i => i.save), run = sum(s.items, i => i.got), rest = aim - Math.abs(carry + run); if (!($('far').hidden = s.phase !== 'work' && s.phase !== 'back')) { $('bar').value = s.part ?? Math.abs(carry + run) / (aim || 1); $('togo').textContent = 'To go: ' + [!live || rest > 5e7 ? gb(Math.max(0, rest)) : '', live ? time() : ''].filter(Boolean).join(', '); } const got = carry + run, plus = $('plus'), where = live ? 'This SSD' : 'This made-up laptop', act = (what, text, on) => { main = what; label(text, on); };
   if (s.phase === 'look') { const so = sum(s.items.filter(can), i => i.save); say(so > 5e7 ? `${gb(so)} found so far` : 'Looking for the SSD you already own', live ? `${s.seen.toLocaleString('en')} files so far${s.now ? `, now ${s.now}` : ''}. Nothing is being changed.` : 'A made-up laptop, to show how it goes.'); plus.textContent = ''; act('arm', armed ? 'Starts by itself' : 'Start when ready'); only(); }
-  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `${speed(run)}What gives most goes first. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); act('stop', 'Stop'); only(...(view ? ['hush'] : [])); }
+  else if (s.phase === 'work') { say(`Downloading ${gb(got)} of ${gb(Math.max(aim, got))}`, `What gives most goes first. You can stop at any time and keep using your programs.`); plus.textContent = '+' + gb(got); act('stop', 'Stop'); only(...(view ? ['hush'] : [])); }
   else if (s.phase === 'back') { say('Putting everything back', `${s.now ? `Now ${s.now}.` : ''}`); plus.textContent = gb(Math.abs(run)); act('stop', 'Stop'); only(); }
   else {
     const done = sum(s.items, i => i.done), freed = s.phase === 'done' && run > 0, left = s.busy + s.failed, more = save > Math.max(5e6, got * .04), one = !freed && live && picked().length > 3 && small();

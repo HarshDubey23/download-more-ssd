@@ -173,18 +173,19 @@ class Engine {
   static long Free(string p) { try { return new DriveInfo(p.Substring(0, 1)).AvailableFreeSpace; } catch { return 0; } }
 
   // Seconds still to go: small files cost time each, big ones by size, and the pace so far says how fast this computer is.
-  long todo, over; static long Cost(long bytes) { return 6000 + Math.Abs(bytes) / 300; }
-  public int Left { get { double took = (DateTime.UtcNow - Began).TotalSeconds; long o = Interlocked.Read(ref over); return Phase != "work" && Phase != "back" || took < 5 || o == 0 ? -1 : (int)(took * (todo - o) / o); } }
+  // The pace is taken when a file is finished, and in between the time just runs down. When nothing finishes for long, it will take at least that long again.
+  long todo, over, mark; static long Cost(long bytes) { return 6000 + Math.Abs(bytes) / 300; }
+  public int Left { get { double took = (DateTime.UtcNow - Began).TotalSeconds; long o = Interlocked.Read(ref over); return Phase != "work" && Phase != "back" || took < 5 || o == 0 ? -1 : (int)Math.Max(took - Interlocked.Read(ref mark) / 1e3, Interlocked.Read(ref mark) / 1e3 * todo / o - took); } }
   public double Part { get { return todo == 0 ? 0 : (double)Interlocked.Read(ref over) / todo; } }
   sealed class Job { public Item It; public int Left; public double Worth; public ConcurrentBag<KeyValuePair<string, long>> Kept = new ConcurrentBag<KeyValuePair<string, long>>(); }
 
   // What gives most goes first, whichever program it is in: 5% of the files hold 86% of the bytes, so most of the room comes early.
   public void Work(HashSet<int> ids, bool back) {
-    Stop = false; Failed = Busy = 0; todo = over = 0; Began = DateTime.UtcNow; Phase = back ? "back" : "work"; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).ToList(); var all = new List<KeyValuePair<Job, KeyValuePair<string, long>>>();
+    Stop = false; Failed = Busy = 0; todo = over = mark = 0; Began = DateTime.UtcNow; Phase = back ? "back" : "work"; List<Item> list; lock (Items) list = Items.Where(i => ids.Contains(i.Id) && (back || !i.Streams)).ToList(); var all = new List<KeyValuePair<Job, KeyValuePair<string, long>>>();
     lock (Items) foreach (var it in Items) it.Got = it.Worked = 0; foreach (var it in list) { var job = new Job { It = it, Worth = back ? it.Done / Math.Max(1.0, it.Done + it.Kept) : it.Save / Math.Max(1.0, it.Size) }; foreach (var f in it.Files) if (back ? f.Value < 0 : f.Value > 0) { all.Add(new KeyValuePair<Job, KeyValuePair<string, long>>(job, f)); job.Left++; todo += Cost(f.Value); } else job.Kept.Add(f); it.State = job.Left > 0 ? "wait" : "done"; }
     // Trust, but check: 200 files, spread over everything, go first and are read in full before and after.
     proofs.Clear(); Proved = Wrong = 0; if (!back) { var some = all.Where(x => x.Value.Value <= 16 << 20).ToList(); for (int i = 0; i < 200 && i < some.Count; i++) proofs.Add(some[(int)((long)i * some.Count / Math.Min(200, some.Count))].Value.Key); }
-    Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
+    Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
     Win.Awake(false); Ended = DateTime.UtcNow; Now = ""; Phase = "done";
   }
   readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong;
