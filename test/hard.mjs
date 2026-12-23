@@ -2,7 +2,7 @@
 // npm run hard. The last two make a small virtual drive, so they need an administrator and are skipped without one.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +19,8 @@ function wof() { spawnSync('fltmc', ['attach', 'wof', letter + ':']); } // Windo
 const seed = Number(process.env.SEED) || Date.now() % 1e6; let state = seed; const chance = (a, b) => { state = (state * 1103515245 + 12345) % 2147483648; return a + state / 2147483648 * (b - a); };
 before(() => console.log('seed', seed)); after(() => { if (existsSync(vhd)) try { unplug(); } catch { } rmSync(box, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, report.map(l => `- ${l}\n`).join(''), { flag: 'a' }); });
 
+// What the program itself leaves behind when the power goes out: a note that says where it was.
+const mark = () => execFileSync('reg', ['add', 'HKLM\\SOFTWARE\\DownloadMoreSSD', '/v', 'Working', '/t', 'REG_MULTI_SZ', '/d', join(T, 'Programs'), '/f'], { stdio: 'ignore' }), marked = () => spawnSync('reg', ['query', 'HKLM\\SOFTWARE\\DownloadMoreSSD']).status === 0;
 const rounds = Number(process.env.ROUNDS) || 12;
 test('killed at a random moment, again and again: no file is ever damaged', async t => {
   const root = join(box, 'killed'); fill(root, 3, 24, i => 200_000 + i * 650_000); const first = print(root), files = Object.keys(first).length; let middle = 0;
@@ -32,8 +34,21 @@ test('an almost full drive never runs out, and nothing is damaged', { skip: !adm
   assert.deepEqual(print(join(T, 'Programs')), first); assert.equal(s.wrong, 0); assert.ok(least > 240e6, 'it kept 256 MB free'); assert.ok(room() > was + 50e6); report.push(`Almost full drive: started with ${(was / 1e6).toFixed()} MB free, never under ${(least / 1e6).toFixed()} MB, ended with ${(room() / 1e6).toFixed()} MB, 0 damaged`); unplug(); rmSync(vhd);
 });
 
-test('the drive is pulled out half way, like a power cut: after plugging it in, every file is whole', { skip: !admin && 'needs an administrator' }, async t => {
-  make(2600); fill(join(T, 'Programs'), 3, 20, i => 300_000 + i * 900_000); const first = print(join(T, 'Programs')); unplug(); let middle = 0; const cuts = Math.max(6, rounds / 2 | 0);
-  for (let i = 0; i < cuts; i++) { await plug(); const a = await run(join(T, 'Programs')), back = i % 3 === 2; await a.give((back ? 'back ' : 'go ') + a.ids()); await a.until(s => s.phase === (back ? 'back' : 'work') || s.phase === 'done'); await wait(chance(20, 600)); if (a.last.phase !== 'done') middle++; unplug(); await a.kill(); await plug(); const check = spawnSync('chkdsk', [letter + ':'], { encoding: 'utf8' }); assert.equal(check.status, 0, check.stdout?.slice(-600)); assert.deepEqual(print(join(T, 'Programs')), first, `cut ${i}`); unplug(); }
-  t.diagnostic(`${middle} of ${cuts} cuts came half way`); assert.ok(middle > 0); report.push(`Drive pulled out ${cuts} times, ${middle} of them half way: ${Object.keys(first).length} files, 0 damaged, Windows' own disk check found nothing`);
+test('the drive is pulled out half way, like a power cut: the next look mends what broke, and every file is whole', { skip: !admin && 'needs an administrator' }, async t => {
+  make(2600); fill(join(T, 'Programs'), 3, 20, i => 300_000 + i * 900_000); const first = print(join(T, 'Programs')); unplug(); let middle = 0, broke = 0, mended = 0; const cuts = Math.max(9, rounds), torn = () => { let n = 0; for (const f in first) try { readFileSync(f); } catch { n++; } return n; };
+  // One in three with Windows' own command, one in three while putting everything back.
+  for (let i = 0; i < cuts; i++) {
+    await plug(); const how = ['go', 'compact', 'back'][i % 3], a = how === 'compact' ? null : await run(join(T, 'Programs')); let over = false;
+    if (a) { await a.give(how + ' ' + a.ids()); await a.until(s => s.phase === (how === 'back' ? 'back' : 'work') || s.phase === 'done'); await wait(chance(20, 600)); over = a.last.phase === 'done'; } else { const c = spawn('compact', ['/c', '/exe:xpress8k', '/i', '/q', '/s:' + join(T, 'Programs')], { stdio: 'ignore' }); c.on('exit', () => over = true); await wait(chance(100, 900)); }
+    if (!over) middle++; unplug(); await a?.kill(); await plug(); const check = spawnSync('chkdsk', [letter + ':'], { encoding: 'utf8' }); assert.equal(check.status, 0, check.stdout?.slice(-600));
+    const n = torn(); if (how === 'compact') mark(); const b = await run(join(T, 'Programs')); broke += n; mended += b.last.mended; assert.equal(b.last.broken, 0); assert.equal(b.last.mended, n, `cut ${i}, ${how}: ${n} broken files`); if (n) assert.match(b.last.note, /whole again/); await b.close(); assert.ok(!marked(), 'it cleans up its note');
+    // Cut off while putting back, Windows sometimes leaves a file with today's date. Its contents have to be the same all the same.
+    const now = print(join(T, 'Programs')), plain = o => how === 'back' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.split(' ')[0]])) : o; assert.deepEqual(plain(now), plain(first), `cut ${i}, ${how}`); for (const f in now) if (now[f] !== first[f]) utimesSync(f, old, old); assert.deepEqual(readdirSync(join(T, 'Programs'), { recursive: true }).filter(f => /mending/.test(f)), []); if (how === 'compact') spawnSync('compact', ['/u', '/exe', '/i', '/q', '/s:' + join(T, 'Programs')]); unplug(); }
+  t.diagnostic(`${middle} of ${cuts} cuts came half way, ${broke} files broke, ${mended} mended`); assert.ok(middle > 0); report.push(`Drive pulled out ${cuts} times, ${middle} of them half way: ${broke} files could not be read any more, ${mended} of them mended by the next look, 0 lost. Windows' own disk check found nothing`);
+});
+
+test('looking while another tool squeezes the same files leaves them alone', { skip: !admin && 'needs an administrator' }, async t => {
+  make(2600); fill(join(T, 'Programs'), 3, 20, i => 300_000 + i * 900_000); const first = print(join(T, 'Programs')); let looks = 0;
+  for (let i = 0; i < 3; i++) { let over = false; const c = spawn('compact', ['/c', '/exe:xpress8k', '/i', '/q', '/s:' + join(T, 'Programs')], { stdio: 'ignore' }); c.on('exit', () => over = true); while (!over) { mark(); const a = await run(join(T, 'Programs')); if (!over) looks++; assert.equal(a.last.mended + a.last.broken, 0); await a.close(); } assert.deepEqual(print(join(T, 'Programs')), first); spawnSync('compact', ['/u', '/exe', '/i', '/q', '/s:' + join(T, 'Programs')]); }
+  t.diagnostic(`${looks} looks in the middle of it`); assert.ok(looks > 0); unplug(); rmSync(vhd);
 });

@@ -31,10 +31,13 @@ static class App {
     bool first; using (new Mutex(true, "DownloadMoreSSD" + opt("key"), out first)) { if (!first) { MessageBox.Show("It is already open.", "Download More SSD"); return; }
       var random = new byte[16]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(random); key = opt("key") ?? BitConverter.ToString(random).Replace("-", ""); if (opt("folders") != null) only = opt("folders").Split(';');
       var door = new TcpListener(IPAddress.Loopback, int.Parse(opt("port") ?? "0")); door.Start(); host = "127.0.0.1:" + ((IPEndPoint)door.LocalEndpoint).Port;
-      Run(() => engine.Look(only)); Go(() => { while (true) { var c = door.AcceptTcpClient(); Go(() => { try { using (c) Answer(c); } catch { } }); } });
+      Run(Look); Go(() => { while (true) { var c = door.AcceptTcpClient(); Go(() => { try { using (c) Answer(c); } catch { } }); } });
       if (opt("no-window") == null) Show("http://" + host + "/#" + key); Go(Leave);
       top = new Form { ShowInTaskbar = false, Opacity = 0, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen, Size = new System.Drawing.Size(1, 1) }; var made = top.Handle; Application.Run(); } }
 
+  static void Look() {
+    engine.Look(only); int m = engine.Mended, b = engine.Broken; if (m > 0) note = "The power went out in the middle of an earlier run, or the program was cut off. " + (m == 1 ? "One file could not be read any more. It is" : m + " files could not be read any more. They are") + " whole again.";
+    if (b > 0) note = (note + " " + (b == 1 ? "One file is" : b + " files are") + " broken, for example " + engine.BrokenAt + ". " + (admin ? "Please repair or reinstall that program." : "Start this again and say yes to the administrator question to mend it.")).Trim(); }
   static void Go(ThreadStart f) { new Thread(f) { IsBackground = true }.Start(); }
   static bool Run(ThreadStart f) { if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return false; note = ""; Go(() => { try { f(); } catch (Exception e) { note = "Something went wrong: " + e.Message; engine.Phase = "ready"; } finally { busy = 0; turn++; } }); return true; }
 
@@ -67,7 +70,7 @@ static class App {
         Write(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"); string last = null; for (int quiet = 0; ; quiet++) { var now = State(); if (now != last || quiet >= 10) { Write(s, now + "\n"); last = now; quiet = 0; } Thread.Sleep(200); } } finally { Interlocked.Decrement(ref watching); } }
     if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
     var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
-    switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(() => engine.Look(only)); break; case "stop": engine.Stop = true; break;
+    switch (say[0]) { case "go": ok = Run(() => engine.Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => engine.Work(ids, true)); break; case "again": ok = Run(Look); break; case "stop": engine.Stop = true; break;
       case "add": ok = Run(() => { string p = null; top.Invoke((Action)(() => { top.Show(); top.Activate(); using (var d = new FolderBrowserDialog { Description = "Pick a folder with programs, games or projects", ShowNewFolderButton = false }) if (d.ShowDialog(top) == DialogResult.OK) p = d.SelectedPath; top.Hide(); })); if (p != null) note = engine.AddFolder(p) ?? ""; }); break; default: ok = false; break; }
     Send(s, ok ? "200 OK" : "409 Conflict", "text/plain", ok ? "ok" : "busy");
   }
