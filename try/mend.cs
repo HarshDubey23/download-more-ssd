@@ -1,0 +1,2 @@
+using System; using System.IO;
+static class M { static void Main(string[] a) { if (a[0] == "list") { foreach (var e in Win.List(a[1])) if (e.Name.EndsWith(".dll")) Console.Write(e.Name + ":" + e.Size + ":" + e.Takes + " "); return; } for (int i = 0; i < a.Length; i++) { var t = File.GetLastWriteTimeUtc(a[i]).Ticks; int r = Win.Mend(a[i]); Console.Write(r + (File.GetLastWriteTimeUtc(a[i]).Ticks == t ? "" : "time!") + " "); } } }

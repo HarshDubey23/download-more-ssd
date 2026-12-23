@@ -9,5 +9,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize /unsafe /platform:anycpu /out:try\cut.exe /reference:System.Core.dll src\engine.cs try\cut.cs
-      - run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize /unsafe /platform:anycpu /out:try\probe.exe /reference:System.Core.dll src\engine.cs try\probe.cs
+      - run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize /unsafe /platform:anycpu /out:try\mend.exe /reference:System.Core.dll src\engine.cs try\mend.cs
       - run: node try/cut.mjs
