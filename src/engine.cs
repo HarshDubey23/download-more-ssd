@@ -94,6 +94,7 @@ static class Win {
   static unsafe List<long> Known(string p, long id) {
     var h = CreateFileW(@"\\.\" + p.Substring(0, 2), 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (h == None) return null; const long Number = 0xFFFFFFFFFFFF; id &= Number;
     try { int got; var ask = stackalloc long[4]; ask[0] = 1 | 0x201FL << 32; ask[1] = 2; ask[2] = id; ask[3] = id | ~Number; var room = new byte[4 << 20]; fixed (byte* b = room) {
+        foreach (long flags in new[] { 0x201FL, 0x1FL, 0x209FL, 0x9FL, 0xFL }) foreach (long end in new[] { id | ~Number, id, id | 0x7FFFL << 48 }) { ask[0] = 1 | flags << 32; ask[1] = 2; ask[2] = id; ask[3] = end; bool ok = DeviceIoControl(h, 0x90277, (IntPtr)ask, 32, (IntPtr)b, room.Length, out got, null); File.AppendAllText(@"C:\known.txt", p + " " + flags.ToString("x") + " " + end.ToString("x") + " " + ok + " " + Marshal.GetLastWin32Error() + " got " + got + " " + BitConverter.ToString(room, 0, ok ? 600 : 0) + "\r\n"); }
         if (!DeviceIoControl(h, 0x90277, (IntPtr)ask, 32, (IntPtr)b, room.Length, out got, null) || got < 56 || *(int*)b == 0) return null; byte* f = b + *(int*)(b + 4), name = f + *(int*)(f + 24), s = f + *(int*)(f + 28); if ((*(long*)(f + 16) & Number) != id || name == f || s == f) return null;
         while (!string.Equals(new string((char*)(name + 24), 0, *(int*)(name + 16) / 2), Path.GetFileName(p), StringComparison.OrdinalIgnoreCase)) { if (*(int*)name == 0) return null; name += *(int*)name; }
         while (*(int*)(s + 36) != 0x80 || new string((char*)(s + 48), 0, *(int*)(s + 44) / 2) != "::$DATA") { if (*(int*)(s + 4) == 0) return null; s += *(int*)(s + 4); }
@@ -193,7 +194,7 @@ class Engine {
 
   public void Look(IEnumerable<string> only) {
     Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); lock (maps) maps.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find(); cut = Cut; if (cut != null) foreach (var p in cut) Add(p, "mine");
-    List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x != null) foreach (var p in x.Halves()) Tally(p.Substring(0, p.LastIndexOf(".more-ssd-", StringComparison.Ordinal)), Win.Finish(p)); foreach (var f in x.Torn()) Tally(f.Key, Win.Mend(f.Key, f.Value, false)); }
+    List<Item> list; lock (Items) list = Items.ToList(); foreach (var d in list.SelectMany(i => i.Roots).Select(p => p.Substring(0, 2)).Distinct(StringComparer.OrdinalIgnoreCase)) { Now = d; var x = Map(d); if (x == null) continue; foreach (var p in x.Halves()) Tally(p.Substring(0, p.LastIndexOf(".more-ssd-", StringComparison.Ordinal)), Win.Finish(p)); foreach (var f in x.Torn()) Tally(f.Key, Win.Mend(f.Key, f.Value, false)); }
     Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = ""; if (!Stop && Broken == 0 && cut != null && There(cut)) Cut = null; cut = null;
   }
   // The folders being squeezed are written down while it works. If they are still there at the next look, the power went out, and every file in them is checked,
