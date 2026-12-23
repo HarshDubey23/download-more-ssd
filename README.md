@@ -99,14 +99,13 @@ Every version is tried on three fresh Windows machines at GitHub, on the program
 
 | | Windows Server 2022 | Windows Server 2025 | Windows 11 on ARM |
 |---|---|---|---|
-| Room won | 17.9 GB of 30.0 | 16.2 GB of 29.0 | 16.5 GB of 28.7 |
-| Files read in full before and after | 38,148, all the same | 23,353, all the same | 25,087, all the same |
-| 5,000 other files, picked and compared by the test | 4,999 the same, 1 different* | all the same | all the same |
+| Room won | 17.3 GB of 30.0 | 16.2 GB of 29.0 | 17.9 GB of 30.0 |
+| Files read in full before and after | 32,607, all the same | 23,164, all the same | 36,759, all the same |
+| 5,000 other files, picked and compared by the test | all the same | all the same | all the same |
+| The same 5,000 after putting everything back | all the same | all the same | all the same |
 | Command line tools that still answer the same | 28 of 28 | 28 of 28 | 26 of 26 |
 
-\* The log of Google's updater, which went on writing to it. The test skips logs now.
-
-These numbers are from [this run](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51241824955). With the squeezed tools, each machine also builds and runs a new C# and a new C program. Then the program is killed at random moments, runs on an almost full drive, and has the drive pulled out under it. [All runs are here](https://github.com/HarshDubey23/download-more-ssd/actions/workflows/check.yml).
+These numbers are from [this run](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51350635507). With the squeezed tools, each machine also builds and runs a new C# and a new C program. Then the program is killed at random moments, runs on an almost full drive, and has the drive pulled out under it. [All runs are here](https://github.com/HarshDubey23/download-more-ssd/actions/workflows/check.yml).
 
 ## Known limits
 
