@@ -32,7 +32,7 @@ static class App {
     bool first; using (new Mutex(true, "DownloadMoreSSD" + opt("key"), out first)) { if (!first) { MessageBox.Show("It is already open.", "Download More SSD"); return; }
       var random = new byte[16]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(random); key = opt("key") ?? BitConverter.ToString(random).Replace("-", ""); if (opt("battery") != null) Engine.Pretend = int.Parse(opt("battery")); if (opt("folders") != null) only = opt("folders").Split(';');
       var door = new TcpListener(IPAddress.Loopback, int.Parse(opt("port") ?? "0")); door.Start(); host = "127.0.0.1:" + ((IPEndPoint)door.LocalEndpoint).Port;
-      Run(Look); Go(() => { while (true) { var c = door.AcceptTcpClient(); Go(() => { try { using (c) Answer(c); } catch { } }); } });
+      Run(Look); Go(() => { while (true) { TcpClient c; try { c = door.AcceptTcpClient(); } catch (SocketException) { Thread.Sleep(50); continue; } Go(() => { try { using (c) Answer(c); } catch { } }); } });
       if (opt("no-window") == null) Show("http://" + host + "/#" + key); Go(Leave);
       top = new Form { ShowInTaskbar = false, Opacity = 0, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen, Size = new System.Drawing.Size(1, 1) }; var made = top.Handle; Application.Run(); } }
 

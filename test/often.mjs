@@ -1,0 +1,5 @@
+// Started, used and closed 60 times, with visitors that hang up at once: it has to be there every time.
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'; import { connect } from 'node:net'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { run } from './run.mjs';
+const d = mkdtempSync(join(tmpdir(), 'more-ssd-often-')), f = join(d, 'Tool', 'a.txt'), old = new Date('2024-05-06'); mkdirSync(join(d, 'Tool')); let bad = 0;
+for (let i = 0; i < 60; i++) try { writeFileSync(f, 'the quick brown fox '.repeat(200000)); utimesSync(f, old, old); const a = await run(d); for (let k = 0; k < 40; k++) { const c = connect(Number(new URL(a.base).port), '127.0.0.1', () => c.resetAndDestroy()); c.on('error', () => { }); if (k % 2) c.resetAndDestroy(); } await a.order('go ' + a.ids()); if (!(a.last.items[0].got > 2e6)) throw new Error('nothing won ' + a.last.note); await a.kill(); } catch (e) { bad++; console.log(i, e.message); }
+rmSync(d, { recursive: true, force: true }); console.log(`${bad} of 60 went wrong`); process.exit(bad ? 1 : 0);
