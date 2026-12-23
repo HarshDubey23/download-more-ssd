@@ -57,7 +57,7 @@ function wide() {
   const top = $('top'), h = top.firstElementChild, w = innerWidth, room = top.clientWidth - 2 * parseFloat(getComputedStyle(top).paddingLeft), alone = getComputedStyle(top).flexDirection === 'column'; if (at !== w) { at = w; const probe = h.cloneNode(true); probe.style.cssText = 'position:absolute;visibility:hidden;transition:none;width:max-content'; top.append(probe); ends = [50, 100, 150].map(s => { probe.style.fontStretch = s + '%'; return probe.offsetWidth; }); probe.remove(); }
   const n = $('plus').textContent ? $('plus').offsetWidth : 0, free = room * .985 - (alone || !n ? 0 : n + w * .035), [a, b, c] = ends, s = free < b ? 50 + 50 * (free - a) / (b - a) : 100 + 50 * (free - b) / (c - b); document.documentElement.style.setProperty('--squeeze', Math.max(50, Math.min(150, n && !map.on ? Math.min(s, 118 - 40 * Math.min(1, Math.abs(carry + sum(s0(), i => i.got)) / (aim || 1))) : s)).toFixed(1) + '%');
 }
-const s0 = () => s?.items ?? []; addEventListener('resize', wide);
+const s0 = () => s?.items ?? [];
 
 const give = text => engine.do(text).then(ok => ok || note('Still busy with the last thing. Try again in a moment.'));
 // What earlier runs in this window gave still counts.
@@ -100,6 +100,7 @@ async function listen() {
 }
 
 document.fonts.load('600 40px Anybody').then(() => document.fonts.ready).then(() => {
+  addEventListener('resize', wide); // not before the font is there, or the title is measured in another one
   const tall = () => innerWidth < innerHeight * .85, build = () => {
     if (view) { const fresh = $('board').cloneNode(); view.end(); $('board').replaceWith(fresh); view = null; }
     try { view = board($('board'), { over: (...a) => map.on ? map.over(...a) : over(...a), pick: (id, e) => map.on ? map.pick(id) : pick(id, e), slam, frame: () => tale?.frame(), room: () => { if (tale) return tale.room(); const a = $('hold').getBoundingClientRect(), b = $('board').getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; } }, { short: tall() }); if (tale) view.blank(); }

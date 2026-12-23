@@ -2,7 +2,7 @@
 const mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), clamp = t => Math.max(0, Math.min(1, t));
 
 export function story({ $, view, hero, squeezed, note }) {
-  const scenes = [...document.querySelectorAll('[data-scene]')].map(e => ({ name: e.dataset.scene, hold: e.querySelector('.hold') ?? $('hold') })); let active = 'hero', slide = 0, turned = false, page = { k: 1, left: 0 };
+  const scenes = [...document.querySelectorAll('[data-scene]')].map(e => ({ name: e.dataset.scene, hold: e.querySelector('.hold') ?? $('hold') })); let active = 'hero', slide = 0, turned = false, page = { k: 1, left: 0 }; const narrow = matchMedia('(max-width:820px)');
   document.body.classList.add('web');
 
   // Measured on one ordinary laptop: 665 random pieces of its programs, 650 MB together.
@@ -24,7 +24,10 @@ export function story({ $, view, hero, squeezed, note }) {
     const b = $('board').getBoundingClientRect(), at = scenes.map(s => { const r = s.hold.getBoundingClientRect(); return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height }; }), middle = b.height / 2, centre = at.map(r => r.y + r.h / 2);
     let i = 0; while (i < at.length - 1 && centre[i + 1] <= middle) i++; const j = Math.min(i + 1, at.length - 1), t = i === j || centre[i] > middle ? 0 : smooth(clamp(((middle - centre[i]) / (centre[j] - centre[i]) - .22) / .56));
     const now = scenes[t > .5 ? j : i].name; if (now !== active) { active = now; SETS[now](); } const A = POSES[scenes[i].name] ?? view().home, B = POSES[scenes[j].name] ?? view().home, home = view().home, pose = {}; for (const n in home) pose[n] = mix(A[n] ?? home[n], B[n] ?? home[n], t); view().pose(pose);
-    const one = at[i], two = at[j]; return { x: mix(one.x, two.x, t), y: mix(one.y, two.y, t), w: mix(one.w, two.w, t), h: mix(one.h, two.h, t) };
+    const one = at[i], two = at[j], y = mix(one.y, two.y, t);
+    // On a phone the words stand above the SSD, so there the press comes out from under them and not down through them.
+    const cut = narrow.matches && active === 'cost' ? `inset(${Math.max(0, Math.round(y - innerWidth * .09))}px 0 0)` : ''; if ($('board').style.clipPath !== cut) $('board').style.clipPath = cut;
+    return { x: mix(one.x, two.x, t), y, w: mix(one.w, two.w, t), h: mix(one.h, two.h, t) };
   }
   // The three names in the exploded view follow the parts they belong to.
   const tags = [...document.querySelectorAll('.tag')], frame = () => { const on = active === 'how'; for (const t of tags) { const p = on && view()?.where(t.dataset.at); t.classList.toggle('on', !!p); if (p) t.style.transform = `translate(${p.x}px,${p.y}px)`; } };

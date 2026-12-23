@@ -64,11 +64,20 @@ compact /u /exe /i /s:"C:\Program Files\Some Program"
 
 ## What if the power goes out?
 
-Windows marks a file as squeezed before it has finished writing the squeezed copy. If the power goes at that moment, the file cannot be read any more. To see how often that happens, a virtual drive was pulled out in the middle of the work, [again and again](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51239251407). Windows' own `compact` command left 45 files unreadable in 48 tries. This program left 106 in 40 tries, because it works on several files at once.
+Windows marks a file as squeezed before it has finished writing the squeezed copy. If the power goes at that moment, the file cannot be read any more, and sometimes Windows even says that it does not exist. Windows' own `compact` command has the same weakness.
 
-The old bytes are still on the drive, though. Start the program again after a power cut: it checks the folders it was working on, fetches those bytes and makes the files whole. All 151 files came back exactly as they were, including the ones `compact` broke. Until then a program that needs such a file may not open, so plug your laptop in first.
+The old bytes are still on the drive, though. Start the program again after a power cut: it looks for such files, fetches the old bytes and writes them back into the same file, so its date, its permissions and its other names stay. A power cut during the repair does no harm either. A complete copy is on the drive before the file is touched, and the next start finishes the job.
 
-To know that it was cut off, it writes down the folders in the registry while it works (`HKLM\SOFTWARE\DownloadMoreSSD`) and removes that when it is done.
+This was tested in two ways:
+
+- A virtual drive was [pulled out in the middle of the work 360 times](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51341017140). 113 files broke, and all 113 came back exactly as they were.
+- 32 files were broken by hand, with a squeezed copy that was missing, empty or nonsense. Some were read-only, hidden, in many pieces, had two names or a very long path. All 32 came back on Windows 11, Server 2022 and Server 2025.
+
+Until you start it again, a program that needs such a file may not open. On a laptop it stops by itself when the battery is under 20% and the charger is not plugged in.
+
+**If you used version 1.0.0:** its repair missed some of these files and could leave the second name of a file broken. If the power went out while it was squeezing, start the new version once.
+
+To know that it was cut off, it writes down the folders in the registry while it works (`HKLM\SOFTWARE\DownloadMoreSSD`, or `HKCU` without administrator permission) and removes that when it is done.
 
 ## Should you trust it?
 
