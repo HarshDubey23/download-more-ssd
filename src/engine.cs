@@ -49,6 +49,28 @@ static class Win {
   public static int Squeeze(string p) { var h = Hold(p); if (h == None) return 32; try { var how = new Wof { Algorithm = 2 }; return WofSetFileDataLocation(h, 2, ref how, 8); } finally { CloseHandle(h); } }
   public static unsafe bool PutBack(string p) { var h = Hold(p); if (h == None) return false; try { int got; return DeviceIoControl(h, 0x90314, IntPtr.Zero, 0, IntPtr.Zero, 0, out got, null); } finally { CloseHandle(h); } }
 
+  // Windows marks a file as squeezed first, writes the squeezed copy next, and lets go of the old bytes last. If the power fails in between, the file
+  // cannot be read any more. The same happens with Windows' own command. But its old bytes are all still on the drive, so this fetches them from there.
+  // 0: nothing wrong with it. 1: it was broken and is whole again. 2: it is broken and could not be mended.
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetDiskFreeSpaceW(string root, out uint sectors, out uint bytes, out uint free, out uint total);
+  public static unsafe int Mend(string p) {
+    var runs = new List<long>(); var h = Open(p); if (h == None) return 0; int got; // pairs: how many clusters, and where on the drive
+    try { var about = stackalloc byte[64]; if (!DeviceIoControl(h, 0x90310, IntPtr.Zero, 0, (IntPtr)about, 64, out got, null)) return 0;
+      var list = new long[8192]; long from = 0; fixed (long* l = list) for (bool all = false; !all;) { all = DeviceIoControl(h, 0x90073, (IntPtr)(&from), 8, (IntPtr)l, 65536, out got, null); if (!all && Marshal.GetLastWin32Error() != 234) break; long at = l[1]; for (int i = 0, n = *(int*)l; i < n; at = l[2 + 2 * i++]) { runs.Add(l[2 + 2 * i] - at); runs.Add(l[3 + 2 * i]); } from = at; }
+    } finally { CloseHandle(h); }
+    if (!runs.Where((x, i) => i % 2 == 1 && x >= 0).Any()) return 0; // the old bytes are gone, so it was squeezed to the end
+    h = CreateFileW(Long(p), 0x10000, 0, IntPtr.Zero, 3, Backup, IntPtr.Zero); if (h == None) return 0; CloseHandle(h); // somebody has it open: it may be being squeezed right now
+    var part = new byte[1 << 20]; try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) while (s.Read(part, 0, part.Length) > 0) { } return 0; } catch (Exception e) { int why = Marshal.GetHRForException(e) & 0xFFFF; if (why != 343 && (why < 4440 || why > 4450)) return 0; }
+    var copy = p + ".mending"; try {
+      uint sectors, bytes, free, total; if (!GetDiskFreeSpaceW(p.Substring(0, 3), out sectors, out bytes, out free, out total)) return 2; long cluster = (long)sectors * bytes, left = new FileInfo(p).Length;
+      var drive = CreateFileW(@"\\.\" + p.Substring(0, 2), 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (drive == None) return 2;
+      using (var from = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(drive, true), FileAccess.Read, 1)) using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1)) {
+        for (int i = 0; i < runs.Count && left > 0; i += 2) { if (runs[i + 1] < 0) return 2; from.Position = runs[i + 1] * cluster; for (long n = runs[i] * cluster; n > 0 && left > 0; n -= got) { got = from.Read(part, 0, (int)Math.Min(n, part.Length)); if (got <= 0) return 2; to.Write(part, 0, (int)Math.Min(got, left)); left -= Math.Min(got, left); } }
+        if (left > 0) return 2; to.Flush(true); }
+      File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(p)); File.Replace(copy, p, null, true); return 1; // in one step: at any moment there is a whole file
+    } catch { return 2; } finally { try { File.Delete(copy); } catch { } }
+  }
+
   [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint how);
   public static void Awake(bool on) { SetThreadExecutionState(on ? 0x80000001 : 0x80000000); } // no falling asleep half way
 
@@ -126,7 +148,7 @@ class Engine {
   static void Share<T>(IEnumerable<T> list, Action<T> work) { var all = list.ToArray(); int head = 0, tail = all.Length, hired = 0; foreach (var t in Hire(Hands, () => { bool small = Interlocked.Increment(ref hired) % 4 == 0; while (true) { T x; lock (all) { if (head >= tail) return; x = all[small ? --tail : head++]; } work(x); } })) t.Join(); }
 
   public void Look(IEnumerable<string> only) {
-    Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find();
+    Phase = "look"; Stop = false; Began = DateTime.UtcNow; Seen = Failed = Busy = Mended = Broken = 0; lock (Items) { Items.Clear(); roots.Clear(); } twins.Clear(); if (only != null) foreach (var p in only) foreach (var a in In(p)) Add(a, "app"); else Find();
     List<Item> list; lock (Items) list = Items.ToList(); Weigh(list); lock (Items) Items.RemoveAll(i => i.Size + i.Done < 1 << 20); Phase = "ready"; Now = "";
   }
 
@@ -155,6 +177,7 @@ class Engine {
       // A file can have several names (conda does this a lot). It takes up room once, so it counts once.
       if (!twins.TryAdd((ulong)f.Id ^ (ulong)char.ToUpperInvariant(d[0]) << 56, 1)) continue;
       var p = d + "\\" + f.Name; long full = Win.Round(f.Size), real = f.Takes < f.Size ? Win.OnDisk(p) : full; if (real < 0) continue;
+      if (f.Size >= Least) { int was = Win.Mend(p); if (was == 1) { Interlocked.Increment(ref Mended); real = full; } else if (was == 2) { Interlocked.Increment(ref Broken); continue; } }
       if (real < full) { done += full - real; held += real; found.Add(new KeyValuePair<string, long>(p, -full)); } else if (f.Size >= Least) { size += full; found.Add(new KeyValuePair<string, long>(p, full)); } }
     Interlocked.Add(ref Seen, seen); if (found.Count > 0) lock (w) { w.Files.AddRange(found); it.Size += size; it.Done += done; it.Kept += held; }
   }
@@ -188,7 +211,7 @@ class Engine {
     Win.Awake(true); Share(all.OrderBy(x => !proofs.Contains(x.Value.Key)).ThenByDescending(x => Math.Abs(x.Value.Value) * x.Key.Worth), x => { var job = x.Key; if (!Stop) { job.It.State = "now"; Now = job.It.Name; } One(job, x.Value, back); Interlocked.Add(ref over, Cost(x.Value.Value)); Interlocked.Exchange(ref mark, (long)(DateTime.UtcNow - Began).TotalMilliseconds); if (Interlocked.Decrement(ref job.Left) == 0) { var it = job.It; it.Files = job.Kept.ToList(); it.Save = (long)(it.Size * job.Worth); it.State = Stop ? "" : "done"; } });
     Win.Awake(false); Ended = DateTime.UtcNow; Now = ""; Phase = "done";
   }
-  readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong;
+  readonly HashSet<string> proofs = new HashSet<string>(); public int Proved, Wrong, Mended, Broken;
   // A file's contents as one number, and when it was last written to: if its owner wrote to it in between, there is nothing to compare.
   static string Print(string p) { try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16)) using (var h = new System.Security.Cryptography.SHA256Cng()) return File.GetLastWriteTimeUtc(p).Ticks + " " + BitConverter.ToString(h.ComputeHash(s)); } catch { return null; } }
   readonly object air = new object(); long held;
