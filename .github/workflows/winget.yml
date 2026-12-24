@@ -39,6 +39,6 @@ jobs:
           Get-Process DownloadMoreSSD | Stop-Process; Start-Sleep 2
       - run: |
           winget list --id HarshDubey23.DownloadMoreSSD --accept-source-agreements
-          winget uninstall --id HarshDubey23.DownloadMoreSSD --disable-interactivity; if ($LASTEXITCODE) { exit 1 }
+          winget uninstall --manifest (Get-ChildItem manifests -Recurse -Filter *.installer.yaml).DirectoryName --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { exit 1 }
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
           if (Get-Command DownloadMoreSSD -ErrorAction SilentlyContinue) { 'still there'; exit 1 } else { 'gone' }
