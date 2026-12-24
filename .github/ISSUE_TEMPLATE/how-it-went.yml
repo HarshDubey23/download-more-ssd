@@ -1,0 +1,30 @@
+name: How did it go?
+description: You ran it on your PC. Good or bad, every report helps, above all from Windows 10 and old hard disks.
+title: "It went: "
+body:
+  - type: input
+    id: won
+    attributes:
+      label: How much did you download?
+      placeholder: 22.4 GB, or "it stopped"
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Which Windows?
+      options: [Windows 11, Windows 11 on ARM, Windows 10, Something else]
+    validations:
+      required: true
+  - type: dropdown
+    id: drive
+    attributes:
+      label: Which kind of drive?
+      options: [SSD, Hard disk, I do not know]
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: What gave the most, and did anything go wrong?
+      description: Drag "Save the picture" in here if you like. It shows sizes, not the names of your programs.
