@@ -37,8 +37,8 @@ export function story({ $, view, hero, squeezed, sound }) {
     const cut = narrow.matches && (active === 'cost' || active === 'guess') ? `inset(${Math.max(0, Math.round(y - innerWidth * .09))}px 0 0)` : ''; if ($('board').style.clipPath !== cut) $('board').style.clipPath = cut;
     return { x: mix(one.x, two.x, t), y, w: mix(one.w, two.w, t), h: mix(one.h, two.h, t) };
   }
-  // The three names in the exploded view follow the parts they belong to.
-  const tags = [...document.querySelectorAll('.tag')], frame = () => { const on = active === 'how'; for (const t of tags) { const p = on && view()?.where(t.dataset.at); t.classList.toggle('on', !!p); if (p) t.style.transform = `translate(${p.x}px,${p.y}px)`; } };
+  // The three names in the exploded view follow the parts they belong to, once that view is on the screen.
+  const tags = [...document.querySelectorAll('.tag')], frame = () => { const on = active === 'how' && scenes.find(s => s.name === 'how').hold.getBoundingClientRect().top < innerHeight * .8; for (const t of tags) { const p = on && view()?.where(t.dataset.at); t.classList.toggle('on', !!p); if (p) t.style.transform = `translate(${p.x}px,${p.y}px)`; } };
 
   // Working the press by hand.
   const cost = () => { const e = squeeze(); $('mb').textContent = Math.round(mix(BEFORE.room, AFTER.room, e)); $('mbs').textContent = Math.round(mix(BEFORE.speed, AFTER.speed, e)); $('mbar').style.transform = `scaleX(${mix(1, AFTER.room / BEFORE.room, e)})`; $('sbar').style.transform = `scaleX(${mix(1, AFTER.speed / BEFORE.speed, e)})`; if (active === 'cost') SETS.cost(); };
@@ -63,7 +63,7 @@ export function story({ $, view, hero, squeezed, sound }) {
       const r = await weigh(files, { tick: t => { $('verdict').textContent = `Reading ${name}: ${percent(t)}%`; } }), air = percent(r.air); if (!r.size || r.lost && !r.air) { $('verdict').textContent = 'Your browser could not read those files.'; return; }
       own = name; page = { k: 1, left: r.size }; if (active === 'proof') { SETS.proof(); await wait(700); } page = { k: 1 - r.air, left: r.size * (1 - r.air) }; if (active === 'proof') show(big('page' + own, own, 60, 40, page.k, page.left), { press: true });
       $('verdict').textContent = `${name} is about ${air}% air: ${gb(r.size)} in ${r.files.toLocaleString('en')} ${r.files === 1 ? 'file' : 'files'}, and ${gb(r.size * r.air)} of that is repeats.${air < 5 ? ' Photos, videos and zip files are squeezed already.' : ''}`;
-      $('tell').hidden = false; $('tell').onclick = () => share($('tell'), `My ${name} folder is ${air}% air. How much of yours is?\nhttps://harshdubey23.github.io/download-more-ssd/#own`);
+      $('tell').hidden = false; $('tell').scrollIntoView({ block: 'nearest' }); $('tell').onclick = () => share($('tell'), `My ${name} folder is ${air}% air. How much of yours is?\nhttps://harshdubey23.github.io/download-more-ssd/#own`);
     } catch { $('verdict').textContent = 'This browser is too old to do this here.'; }
   }
   $('folder').onchange = () => { const f = [...$('folder').files]; $('folder').value = ''; if (f.length) mine(f[0].webkitRelativePath.split('/')[0] || f[0].name, f); };
