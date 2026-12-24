@@ -86,6 +86,17 @@ test('guess the air: the press comes out from under the words, never down throug
   }
 });
 
+// page.click() lets go at once. A person holds the button for a tenth of a second, and by then it has moved.
+test('a slow click counts: one place on the button plays the whole game, and every yellow button works up to its edges', async () => {
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    const context = await edge.newContext({ viewport: { width, height } }), page = await context.newPage(), slow = async (b, x, y) => { await page.mouse.move(b.x + b.width * x, b.y + b.height * y); await page.mouse.down(); await page.waitForTimeout(130); await page.mouse.up(); }; await page.goto(page0 + '#guess'); await page.waitForFunction(() => globalThis.more?.tale()?.active === 'guess', null, { timeout: 20000 });
+    const drop = await page.locator('#drop').boundingBox(); for (let i = 0; i < 10; i++) { await slow(drop, .05, .2); await page.waitForTimeout(60); } assert.match(await page.textContent('#mine'), / of 500$/, `${width}x${height}: ten clicks end the game`);
+    await page.evaluate(() => { globalThis.got = null; addEventListener('click', e => { got ??= e.target.closest('.label')?.textContent; e.preventDefault(); e.stopImmediatePropagation(); }, true); }); let n = 0;
+    for (const b of await page.locator('.label:visible:not(:disabled)').all()) for (const x of [.05, .95]) { await b.evaluate(b => { got = null; b.scrollIntoView({ block: 'center', behavior: 'instant' }); }); await slow(await b.boundingBox(), x, .5); assert.equal(await page.evaluate(() => got), await b.textContent(), `${width}x${height}, at ${x * 100}%`); n++; }
+    assert.ok(n >= 10, `${n} clicks on yellow buttons`); await context.close();
+  }
+});
+
 test('weigh a folder of your own: finds the air, finds none in noise, and sends nothing', async () => {
   const root = mkdtempSync(join(tmpdir(), 'more-ssd-own-')), half = join(root, 'half air'), noise = join(root, 'noise'); for (const d of [half, join(half, 'deep'), noise]) mkdirSync(d);
   writeFileSync(join(half, 'zeros.bin'), Buffer.alloc(4e6)); writeFileSync(join(half, 'deep', 'random.bin'), randomBytes(4e6)); writeFileSync(join(half, 'empty.txt'), ''); writeFileSync(join(noise, 'a.jpg'), randomBytes(3e6));
