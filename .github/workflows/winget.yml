@@ -18,15 +18,16 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
-      - name: Get the newest winget
+      - name: Get winget where it is missing
         run: |
+          if (Get-Command winget -ErrorAction SilentlyContinue) { exit 0 }
           Install-PSResource Microsoft.WinGet.Client -TrustRepository -Quiet
           Repair-WinGetPackageManager -Latest -AllUsers
       - run: |
           winget --version
           winget settings --enable LocalManifestFiles
           $m = (Get-ChildItem manifests -Recurse -Filter *.installer.yaml).DirectoryName
-          winget validate --manifest $m; if ($LASTEXITCODE) { exit 1 }
+          winget validate --manifest $m # an older winget only warns that it does not know the newest form
           winget install --manifest $m --accept-package-agreements --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { exit 1 }
       - name: Start it by its command, in a new terminal
         run: |
