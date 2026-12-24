@@ -18,6 +18,10 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
+      - name: Get the newest winget
+        run: |
+          Install-PSResource Microsoft.WinGet.Client -TrustRepository -Quiet
+          Repair-WinGetPackageManager -Latest -AllUsers
       - run: |
           winget --version
           winget settings --enable LocalManifestFiles
