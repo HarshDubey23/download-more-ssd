@@ -19,7 +19,7 @@ export function guess({ $, show, active, sound, share }) {
   const chip = (p, v, squeezed) => ({ id: 'air-' + p.name, name: p.name, v, k: squeezed ? 1 - p.air / 100 : 1, left: squeezed ? small(p) : size(p), skin: 'chip' });
   const board = press => stage === 'end' ? show(set.map(p => chip(p, Math.max(p.size, 50) ** .4, true))) : show([chip(at(), 60, stage === 'shown'), { id: 'air-free', name: '', v: 40, k: 1, left: 0, skin: 'free' }], { press });
   function tell(press) {
-    const p = at(), n = said.length, w = worst(); $('bet').hidden = stage !== 'ask'; $('ends').hidden = stage !== 'end'; $('mine').classList.toggle('real', stage === 'shown');
+    const p = at(), n = said.length, w = worst(); $('bet').style.visibility = stage === 'ask' ? '' : 'hidden'; /* It keeps its room, so the button stays where it is. */ $('ends').hidden = stage !== 'end'; $('mine').classList.toggle('real', stage === 'shown');
     $('count').textContent = stage === 'end' ? marks() : `${n + (stage === 'ask' ? 1 : 0)} of ${ROUNDS}`;
     $('mine').textContent = stage === 'end' ? `${score()} of ${ROUNDS * 100}` : `${stage === 'ask' ? $('bet').value : p.air}% air`;
     $('ask').textContent = stage === 'ask' ? `${p.name} takes ${gb(size(p))}. How much of that is air?` : stage === 'shown' ? `You said ${said.at(-1)}%. Windows can store ${p.name} in ${gb(small(p))} and not lose a byte.` : off(w) ? `Furthest off: ${set[w].name}. You said ${said[w]}%, it is ${set[w].air}%.` : 'You got every single one right.';
