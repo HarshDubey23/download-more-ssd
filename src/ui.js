@@ -6,6 +6,7 @@ import { story } from './story.js';
 const $ = id => document.getElementById(id), key = /^#[0-9A-Za-z]{4,}$/.test(location.hash) && location.hostname === '127.0.0.1' ? location.hash.slice(1) : '', live = !!key, off = new Set(), sum = (l, f) => l.reduce((n, i) => n + f(i), 0);
 let s, view, engine, aim = 0, asked = '', groups = [], gone = false, map = { on: false }, tale = null;
 
+const windows = /Windows/.test(navigator.userAgent), play = windows ? ['play'] : []; // elsewhere the game is the big button
 const can = i => i.save > 5e6 && !i.why, picked = () => s.items.filter(i => can(i) && !off.has(i.id)), room = i => i.size + i.kept + i.done;
 const say = (a, b = '') => { if ($('say').textContent !== a) $('say').textContent = a; if ($('sub').textContent !== b) $('sub').textContent = b; };
 let quiet; const note = t => { const n = $('note'); clearTimeout(quiet); n.hidden = !t; n.textContent = t || ''; if (t) quiet = setTimeout(() => n.hidden = true, Math.max(5000, t.length * 70)); };
@@ -41,9 +42,9 @@ function tell(next) {
     else if (save > 0 && !live) { say('The internet joke that actually works', 'Reclaim storage with the compression built into Windows. Your programs and files stay.'); plus.textContent = ''; }
     else if (save > 0) { say(`This SSD has ${gb(save)} you never downloaded`, `Your programs get smaller and keep working. Nothing is deleted.${live && !s.admin ? ' Without administrator permission, some programs are out of reach.' : ''}`); plus.textContent = ''; }
     else { say(done > 0 ? 'This SSD is fully downloaded' : 'There is nothing to download here', done > 0 ? `${gb(done)} are already saved. Come back after your programs have updated.` : 'Everything here is small already. Try adding a folder of your own.'); plus.textContent = done > 0 ? '+' + gb(done) : ''; }
-    if (!live && freed) act('get', 'Get it for Windows'); else if (!live && save > 0) act('go', 'Try the demo'); else if (freed && more) act('go', `Download ${gb(save)} more`); else if (freed) act('picture', 'Save the picture'); else if (save > 0) act('go', `Download ${gb(save)}`); else act('again', 'Look again');
+    if (!live && freed) windows ? act('get', 'Get it for Windows') : act('play', 'Guess the air'); else if (!live && save > 0) act('go', 'Try the demo'); else if (freed && more) act('go', `Download ${gb(save)} more`); else if (freed) act('picture', 'Save the picture'); else if (save > 0) act('go', `Download ${gb(save)}`); else act('again', 'Look again');
     if (one) $('one').textContent = `Try only ${one.name} first`; $('every').textContent = `Read back every file: ${every ? 'on' : 'off'}`; $('every').setAttribute('aria-pressed', every); $('every').title = 'Reads each file in full before and after, instead of 200 of them. It takes longer.';
-    only(...(live ? [...(one ? ['one'] : []), 'choose', ...(save > 0 && (more || !freed) ? ['every'] : []), ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(freed ? more ? ['save'] : ['again'] : [])] : freed ? ['look', 'save', 'back'] : ['look', 'choose', 'src']));
+    only(...(live ? [...(one ? ['one'] : []), 'choose', ...(save > 0 && (more || !freed) ? ['every'] : []), ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(freed ? more ? ['save'] : ['again'] : [])] : freed ? [...play, 'look', 'save', 'back'] : [...play, 'look', 'choose', 'src']));
     if (armed && was === 'look') { armed = false; if (save > 0) start(picked()); }
   }
   if (!live) { $('demo').hidden = false; $('demo').textContent = save > 0 && s.phase !== 'look' ? `Demo: made-up laptop, ${gb(save)} to win` : 'Demo on a made-up laptop'; }
@@ -61,11 +62,11 @@ const s0 = () => s?.items ?? [];
 
 const give = text => engine.do(text).then(ok => ok || note('Still busy with the last thing. Try again in a moment.'));
 // What earlier runs in this window gave still counts.
-const start = l => { try { air ??= new AudioContext(); air.resume(); } catch { } carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id) + (every ? ' all' : '')); };
+const sound = () => { try { air ??= new AudioContext(); air.resume(); } catch { } }, start = l => { sound(); carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id) + (every ? ' all' : '')); };
 $('every').onclick = () => { every = !every; tell(s); };
 $('one').onclick = () => start([small()]);
 $('go').onclick = () => {
-  if (gone) return; if (map.on) return map.act(); if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get') return $('get').scrollIntoView(); const l = picked(); if (l.length) start(l);
+  if (gone) return; if (map.on) return map.act(); if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get' || main === 'play') return $(main === 'get' ? 'get' : 'guess').scrollIntoView(); const l = picked(); if (l.length) start(l);
 };
 $('choose').onclick = () => { if (map.on) { $('sum').textContent = ''; map.rows(); } else { $('pt').textContent = 'Programs on this SSD'; $('pt').nextElementSibling.textContent = 'What each takes now, and what it would take. Untick the ones to leave alone.'; $('add').hidden = !live; rows(); } $('pick').showModal(); }; $('shut').onclick = () => $('pick').close(); $('pick').onclick = e => { if (e.target === $('pick')) $('pick').close(); }; $('add').onclick = () => { $('pick').close(); give('add'); };
 $('again').onclick = () => { carry += Math.max(0, sum(s.items, i => i.got)); give('again'); }; $('save').onclick = () => picture(); $('back').onclick = () => { const l = s.items.filter(i => i.done > 0), need = sum(l, i => i.done); if (live && need > s.free - 1e9) return note(`Putting everything back needs ${gb(need)}, and ${s.drive} has ${gb(s.free)} free. Make some room first.`); carry = 0; aim = need; give('back ' + l.map(i => i.id)); };
@@ -109,7 +110,7 @@ document.fonts.load('600 40px Anybody').then(() => document.fonts.ready).then(()
   build(); addEventListener('resize', () => { if (view && view.short !== tall()) { build(); if (s) { group(); tale && !tale.hero ? tale.again() : map.on ? map.again() : draw(); } } }); addEventListener('scroll', () => { if (last[3]) over(null); }, { passive: true });
   map = inside({ $, live, view: () => view, engine: () => engine, state: () => s, say, title, label, only, note, leave: () => { title('Download more SSD', ''); tell(s); } });
   if (live) listen(); else {
-    $('read').hidden = false; $('look').className = 'plain'; $('look').textContent = 'Look inside it'; $('more').prepend($('look'));
-    tale = story({ $, view: () => view, note, hero: () => { if (!s) return; map.on ? map.again() : draw(); }, squeezed: () => groups.map(g => { const full = sum(g.of, i => i.full), now = sum(g.of, i => i.full * (1 - i.part)); return { id: 'g' + g.id, name: g.name, v: full, k: now / full, left: now, skin: 'chip' }; }) }); engine = demo(tell); view?.blank();
+    $('read').hidden = false; if (!windows) { $('real').textContent = 'Guess the air'; $('real').href = '#guess'; } $('look').className = 'plain'; $('look').textContent = 'Look inside it'; $('more').prepend($('look'));
+    tale = story({ $, view: () => view, sound, hero: () => { if (!s) return; map.on ? map.again() : draw(); }, squeezed: () => groups.map(g => { const full = sum(g.of, i => i.full), now = sum(g.of, i => i.full * (1 - i.part)); return { id: 'g' + g.id, name: g.name, v: full, k: now / full, left: now, skin: 'chip' }; }) }); engine = demo(tell); view?.blank(); document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' }); // the browser looked for it while it was still hidden
   } globalThis.more = { view: () => view, state: () => s, off, map: () => map, tale: () => tale };
 });

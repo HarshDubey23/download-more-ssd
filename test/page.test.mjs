@@ -2,7 +2,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,6 +56,38 @@ test('the story below: the same SSD follows, the press can be worked by hand, an
   await page.click('#after'); await page.waitForFunction(() => document.getElementById('mb').textContent === '348', null, { timeout: 8000 }); await scene(page, 'proof'); await page.click('#prove'); await page.waitForFunction(() => /byte for byte/.test(document.getElementById('verdict').textContent), null, { timeout: 15000 }); const [a, b] = [await page.textContent('#h1'), await page.textContent('#h2')]; assert.match(a, /^[0-9a-f]{16}/); assert.equal(a, b); await scene(page, 'leave'); assert.ok((await page.evaluate(() => more.view().chips())).length >= 7);
   await scene(page, 'get'); const [real, play] = await page.evaluate(() => ['exe', 'go'].map(i => parseFloat(getComputedStyle(document.getElementById(i)).fontSize))); assert.ok(real >= play, 'the real download is not smaller than the demo'); assert.match(await page.getAttribute('#exe', 'href'), /^https:\/\/github\.com\/HarshDubey23\/download-more-ssd\/releases\/latest\/download\/DownloadMoreSSD\.exe$/); for (const id of await page.evaluate(() => [...document.querySelectorAll('a[href^="#"]')].map(a => a.getAttribute('href')))) assert.equal(await page.locator(id).count(), 1, id);
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await page.waitForFunction(() => more.tale().active === 'hero' && more.view().chips().length > 10); assert.equal(await go(page), 'Try the demo'); await page.click('#real'); await page.waitForFunction(() => more.tale().active === 'get', null, { timeout: 8000 }); assert.deepEqual(page.bad, []); await page.context().close();
+});
+
+const list = JSON.parse(readFileSync(join(import.meta.dirname, '../air.json'), 'utf8'));
+test('the list of programs: every one is measured, once, and says where it comes from', () => {
+  assert.ok(list.length >= 10); assert.equal(new Set(list.map(p => p.name)).size, list.length);
+  for (const p of list) { assert.ok(p.size > 0 && Number.isInteger(p.air) && p.air >= 0 && p.air < 100, p.name); assert.equal(['at', 'get', 'npm', 'pip'].filter(k => p[k]).length, 1, p.name); }
+});
+
+const play = async (page, say) => { const seen = []; for (let i = 0; i < 5; i++) { const [, name] = (await page.textContent('#ask')).match(/^(.+) takes .+ How much of that is air\?$/), p = list.find(p => p.name === name); assert.ok(p, name); assert.equal(await page.textContent('#count'), `${i + 1} of 5`); await page.fill('#bet', String(say(p))); await page.click('#drop'); assert.equal(await page.textContent('#mine'), p.air + '% air'); assert.equal(await page.isVisible('#bet'), false, 'no second guess'); seen.push(p); await page.click('#drop'); } return seen; };
+test('guess the air: the same five for everybody, the measured answer, an honest score, and a text to share', async () => {
+  const context = await edge.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(), bad = []; page.on('pageerror', e => bad.push(e.message)); page.on('console', m => m.type() === 'error' && bad.push(m.text()));
+  await page.clock.install({ time: new Date(2027, 0, 9, 15) }); await page.goto(page0 + '#guess'); await page.waitForFunction(() => globalThis.more?.tale()?.active === 'guess', null, { timeout: 20000 });
+  const first = await play(page, p => p.air); assert.equal(new Set(first).size, 5); assert.equal(await page.textContent('#mine'), '500 of 500'); assert.equal(await page.textContent('#count'), '🎯'.repeat(5)); await page.click('#drop'); await page.waitForFunction(() => document.getElementById('drop').textContent === 'Copied');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()).then(t => t.replace(/\r/g, '')), `Guess the air #16\n${'🎯'.repeat(5)} 500/500\nhttps://harshdubey23.github.io/download-more-ssd/#guess`);
+  await page.click('#five'); const more5 = await play(page, p => p.air > 50 ? p.air - 26 : p.air + 26); assert.ok(more5.every(p => !first.includes(p)), 'five others'); assert.equal(first.filter(p => Math.abs(p.air - 48) > 12).length, 3, 'always saying 50 does not win'); assert.equal(await page.textContent('#mine'), '0 of 500'); assert.equal(await page.textContent('#count'), '🟥'.repeat(5)); assert.match(await page.textContent('#ask'), /^Furthest off: .+\. You said \d+%, it is \d+%\.$/); await page.clock.fastForward(2000); await page.click('#drop'); await page.waitForFunction(() => document.getElementById('drop').textContent === 'Copied'); assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Guess the air\r?\n🟥{5} 0\/500\r?\nI said .+ is \d+% air\. It is \d+%\./u);
+  assert.equal(await page.locator('#all li').count(), list.length); assert.deepEqual(bad, []);
+  // Another visitor, the same day in another part of the world.
+  const other = await (await edge.newContext({ timezoneId: 'America/Los_Angeles' })).newPage(); await other.clock.install({ time: new Date('2027-01-09T20:00:00-08:00') }); await other.goto(page0); await other.waitForFunction(() => document.getElementById('ask').textContent); assert.ok((await other.textContent('#ask')).startsWith(first[0].name + ' takes')); await other.context().close(); await context.close();
+});
+
+test('weigh a folder of your own: finds the air, finds none in noise, and sends nothing', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'more-ssd-own-')), half = join(root, 'half air'), noise = join(root, 'noise'); for (const d of [half, join(half, 'deep'), noise]) mkdirSync(d);
+  writeFileSync(join(half, 'zeros.bin'), Buffer.alloc(4e6)); writeFileSync(join(half, 'deep', 'random.bin'), randomBytes(4e6)); writeFileSync(join(half, 'empty.txt'), ''); writeFileSync(join(noise, 'a.jpg'), randomBytes(3e6));
+  try {
+    const page = await open(page0); await scene(page, 'proof'); await page.setInputFiles('#folder', half); await page.waitForSelector('#tell:not([hidden])'); const said = (await page.textContent('#verdict')).replace(/\u00a0/g, ' '), air = Number(said.match(/^half air is about (\d+)% air: 8 MB in 2 files/)?.[1]); assert.ok(Math.abs(air - 48) <= 3, said); await page.waitForFunction(() => more.view().chips().some(c => c.id.startsWith('page') && c.k < .8));
+    await page.setInputFiles('#folder', noise); await page.waitForFunction(() => /^noise is about/.test(document.getElementById('verdict').textContent)); assert.match(await page.textContent('#verdict'), /^noise is about 0% air: .*squeezed already\.$/); assert.deepEqual(page.bad, []); assert.ok(page.asked.every(u => /^(file|data|blob):/.test(u))); await page.context().close();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('not on Windows: the big button is the game, not a download that cannot run', async () => {
+  const context = await edge.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' }), page = await context.newPage(); await page.goto(page0); await phase(page, 'ready'); assert.equal(await page.textContent('#real'), 'Guess the air'); assert.equal(await page.isVisible('#play'), false); await page.click('#go'); await phase(page, 'done'); assert.equal(await go(page), 'Guess the air'); await page.click('#go'); await page.waitForFunction(() => more.tale().active === 'guess', null, { timeout: 8000 });
+  const fits = await page.evaluate(() => { const r = document.getElementById('guess'), d = document.getElementById('drop').getBoundingClientRect(), h = r.querySelector('h2').getBoundingClientRect(); return d.bottom - h.top; }); assert.ok(fits <= 844, `question and button on one phone screen: ${fits}`); await context.close();
 });
 
 test('on a phone: a tap shows what a chip is, a second tap leaves it alone, and turning the phone keeps everything', async () => {
