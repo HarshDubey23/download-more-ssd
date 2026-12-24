@@ -4,8 +4,9 @@ import { gb } from './board.js';
 
 const ROUNDS = 5, FIRST = Date.UTC(2026, 11, 25) / 864e5, link = 'https://harshdubey23.github.io/download-more-ssd/#guess', list = all.filter(p => p.air !== undefined);
 const hash = text => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h ^ h >>> 13) >>> 0; };
-// Most programs are about half air, and always saying 50 would be a dull way to win. So three of the five are far from that.
-const odd = list.filter(p => Math.abs(p.air - 48) > 12), usual = list.filter(p => !odd.includes(p));
+// Most programs are about half air, and always saying 50 would be a dull way to win. So three of the five are further from that.
+// shortcut: there are enough of those for 8 days before they come back; every new line in air.json that is far from half makes it longer.
+const odd = list.filter(p => Math.abs(p.air - 48) > 8), usual = list.filter(p => !odd.includes(p));
 // The same five for everybody on the same day, and nothing comes back before the others have had their turn.
 const five = day => { const turns = Math.floor(Math.min(odd.length / 3, usual.length / 2)), turn = Math.floor(day / turns), order = l => l.map(p => [hash(turn + p.name), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]), some = (l, n) => order(l).slice(day % turns * n, day % turns * n + n); return [...some(odd, 3), ...some(usual, 2)].sort((a, b) => hash(day + a.name) - hash(day + b.name)); };
 const today = () => Math.max(0, Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5) - FIRST);

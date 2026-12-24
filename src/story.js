@@ -15,7 +15,10 @@ export function story({ $, view, hero, squeezed, sound }) {
   const big = (id, name, v, rest, k, left) => [{ id, name, v, k, left, skin: 'chip' }, { id: id + '-', name: '', v: rest, k: 1, left: 0, skin: 'free' }];
   const show = (list, more = {}) => view()?.show(list, { inside: true, lines: true, plain: true, text: '', ...more });
   // A button that shares says so itself: the note at the top is out of sight down here.
-  const share = async (b, text) => { const was = b.textContent; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ text }); await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (e) { if (e.name === 'AbortError') return; b.textContent = 'Could not copy'; } setTimeout(() => b.textContent = was, 1800); };
+  const share = async (b, text) => {
+    const was = b.textContent, answer = t => { b.textContent = t; setTimeout(() => { if (b.textContent === t) b.textContent = was; }, 1800); }; if (/^Co(pied|uld not)/.test(was)) return;
+    try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ text }); await navigator.clipboard.writeText(text); answer('Copied'); } catch (e) { if (e.name !== 'AbortError') answer('Could not copy'); }
+  };
   const game = guess({ $, show, active: () => active === 'guess', sound, share });
   const SETS = {
     guess: () => { view()?.hand(null); game(); },
@@ -62,7 +65,7 @@ export function story({ $, view, hero, squeezed, sound }) {
     try {
       const r = await weigh(files, { tick: t => { $('verdict').textContent = `Reading ${name}: ${percent(t)}%`; } }), air = percent(r.air); if (!r.size || r.lost && !r.air) { $('verdict').textContent = 'Your browser could not read those files.'; return; }
       own = name; page = { k: 1, left: r.size }; if (active === 'proof') { SETS.proof(); await wait(700); } page = { k: 1 - r.air, left: r.size * (1 - r.air) }; if (active === 'proof') show(big('page' + own, own, 60, 40, page.k, page.left), { press: true });
-      $('verdict').textContent = `${name} is about ${air}% air: ${gb(r.size)} in ${r.files.toLocaleString('en')} ${r.files === 1 ? 'file' : 'files'}, and ${gb(r.size * r.air)} of that is repeats.${air < 5 ? ' Photos, videos and zip files are squeezed already.' : ''}`;
+      $('verdict').textContent = `${name} is about ${air}% air: ${gb(r.size)} in ${r.files.toLocaleString('en')} ${r.files === 1 ? 'file' : 'files'}, which could be ${gb(r.size * (1 - r.air))}.${air < 5 ? ' Photos, videos and zip files are squeezed already.' : ''}`;
       $('tell').hidden = false; $('tell').scrollIntoView({ block: 'nearest' }); $('tell').onclick = () => share($('tell'), `My ${name} folder is ${air}% air. How much of yours is?\nhttps://harshdubey23.github.io/download-more-ssd/#own`);
     } catch { $('verdict').textContent = 'This browser is too old to do this here.'; }
   }
