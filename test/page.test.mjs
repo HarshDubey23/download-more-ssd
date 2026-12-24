@@ -78,6 +78,14 @@ test('guess the air: the same five for everybody, the measured answer, an honest
   const other = await (await edge.newContext({ timezoneId: 'America/Los_Angeles' })).newPage(); await other.clock.install({ time: new Date('2027-01-09T20:00:00-08:00') }); await other.goto(page0); await other.waitForFunction(() => document.getElementById('ask').textContent); assert.ok((await other.textContent('#ask')).startsWith(first[0].name + ' takes')); await other.context().close(); await context.close();
 });
 
+test('guess the air: the press comes out from under the words, never down through them', async () => {
+  for (const [width, height] of [[1280, 800], [1920, 1080], [390, 844]]) {
+    const context = await edge.newContext({ viewport: { width, height } }), page = await context.newPage(); await page.goto(page0 + '#guess'); await page.waitForFunction(() => globalThis.more?.tale()?.active === 'guess', null, { timeout: 20000 }); await page.waitForFunction(() => more.view().rest());
+    const { words, cut, ssd } = await page.evaluate(() => { const y = q => document.querySelector('#guess ' + q).getBoundingClientRect(); return { words: y('.head').bottom, cut: parseFloat(document.getElementById('board').style.clipPath.slice(6)), ssd: y('.hold').top }; });
+    assert.ok(words <= cut && cut <= ssd, `${width}x${height}: words end at ${words}, the drawing starts at ${cut}, the SSD at ${ssd}`); await context.close();
+  }
+});
+
 test('weigh a folder of your own: finds the air, finds none in noise, and sends nothing', async () => {
   const root = mkdtempSync(join(tmpdir(), 'more-ssd-own-')), half = join(root, 'half air'), noise = join(root, 'noise'); for (const d of [half, join(half, 'deep'), noise]) mkdirSync(d);
   writeFileSync(join(half, 'zeros.bin'), Buffer.alloc(4e6)); writeFileSync(join(half, 'deep', 'random.bin'), randomBytes(4e6)); writeFileSync(join(half, 'empty.txt'), ''); writeFileSync(join(noise, 'a.jpg'), randomBytes(3e6));

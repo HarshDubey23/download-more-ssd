@@ -36,8 +36,8 @@ export function story({ $, view, hero, squeezed, sound }) {
     let i = 0; while (i < at.length - 1 && centre[i + 1] <= middle) i++; const j = Math.min(i + 1, at.length - 1), t = i === j || centre[i] > middle ? 0 : smooth(clamp(((middle - centre[i]) / (centre[j] - centre[i]) - .22) / .56));
     const now = scenes[t > .5 ? j : i].name; if (now !== active) { active = now; SETS[now](); } const A = POSES[scenes[i].name] ?? view().home, B = POSES[scenes[j].name] ?? view().home, home = view().home, pose = {}; for (const n in home) pose[n] = mix(A[n] ?? home[n], B[n] ?? home[n], t); view().pose(pose);
     const one = at[i], two = at[j], y = mix(one.y, two.y, t);
-    // On a phone the words stand above the SSD, so there the press comes out from under them and not down through them.
-    const cut = narrow.matches && (active === 'cost' || active === 'guess') ? `inset(${Math.max(0, Math.round(y - innerWidth * .09))}px 0 0)` : ''; if ($('board').style.clipPath !== cut) $('board').style.clipPath = cut;
+    // Where the words stand above the SSD, the press comes out from under them and not down through them.
+    const over = active === 'guess' ? 12 : narrow.matches && active === 'cost' ? innerWidth * .09 : null, cut = over !== null ? `inset(${Math.max(0, Math.round(y - over))}px 0 0)` : ''; if ($('board').style.clipPath !== cut) $('board').style.clipPath = cut;
     return { x: mix(one.x, two.x, t), y, w: mix(one.w, two.w, t), h: mix(one.h, two.h, t) };
   }
   // The three names in the exploded view follow the parts they belong to, once that view is on the screen.
