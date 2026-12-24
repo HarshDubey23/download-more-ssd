@@ -1,0 +1,39 @@
+# Installs the winget package from the files in this branch on a fresh machine, starts it by its command, and removes it again.
+name: winget
+on:
+  push:
+    branches: [try/winget]
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          winget --version
+          winget settings --enable LocalManifestFiles
+          $m = (Get-ChildItem manifests -Recurse -Filter *.installer.yaml).DirectoryName
+          winget validate --manifest $m; if ($LASTEXITCODE) { exit 1 }
+          winget install --manifest $m --accept-package-agreements --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { exit 1 }
+      - name: Start it by its command, in a new terminal
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $c = Get-Command DownloadMoreSSD -ErrorAction Stop; "found: $($c.Source)"; (Get-Item $c.Source).LinkTarget
+          mkdir C:\few | Out-Null; Start-Process DownloadMoreSSD '--no-window --port 8123 --key abc --folders C:\few'; Start-Sleep 5
+          $page = Invoke-WebRequest http://127.0.0.1:8123/ -UseBasicParsing; "page: $($page.StatusCode), $($page.Content.Length) letters"
+          if ($page.Content -notmatch 'Download more SSD') { exit 1 }
+          Get-Process DownloadMoreSSD | Stop-Process; Start-Sleep 2
+      - run: |
+          winget list --id HarshDubey23.DownloadMoreSSD --accept-source-agreements
+          winget uninstall --id HarshDubey23.DownloadMoreSSD --disable-interactivity; if ($LASTEXITCODE) { exit 1 }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (Get-Command DownloadMoreSSD -ErrorAction SilentlyContinue) { 'still there'; exit 1 } else { 'gone' }

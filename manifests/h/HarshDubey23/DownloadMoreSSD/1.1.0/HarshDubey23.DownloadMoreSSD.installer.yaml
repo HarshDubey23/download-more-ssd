@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: HarshDubey23.DownloadMoreSSD
+PackageVersion: 1.1.0
+InstallerType: portable
+Commands:
+- DownloadMoreSSD
+ReleaseDate: 2026-12-23
+Installers:
+- Architecture: neutral
+  InstallerUrl: https://github.com/HarshDubey23/download-more-ssd/releases/download/v1.1.0/DownloadMoreSSD.exe
+  InstallerSha256: 5891ECC3986254D7DA285B66D4B8C4CEE7429B14C09290DE4C2C9F5884015F2B
+ManifestType: installer
+ManifestVersion: 1.28.0
