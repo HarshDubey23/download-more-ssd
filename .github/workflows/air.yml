@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push to a pull request replaces the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   measure:
     strategy:
@@ -16,7 +20,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - run: git fetch --depth 1 origin "+refs/heads/$env:GITHUB_BASE_REF:refs/remotes/origin/$env:GITHUB_BASE_REF"
+      - run: git fetch --depth 1 origin "+refs/heads/${env:GITHUB_BASE_REF}:refs/remotes/origin/${env:GITHUB_BASE_REF}"
         if: github.event_name == 'pull_request'
       - uses: actions/setup-node@v7
         with:
