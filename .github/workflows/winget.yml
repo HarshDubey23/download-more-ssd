@@ -12,7 +12,7 @@ jobs:
       matrix:
         os: [windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 5
     defaults:
       run:
         shell: pwsh
@@ -33,8 +33,8 @@ jobs:
         run: |
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
           $c = Get-Command DownloadMoreSSD -ErrorAction Stop; "found: $($c.Source)"; (Get-Item $c.Source).LinkTarget
-          mkdir C:\few | Out-Null; Start-Process DownloadMoreSSD '--no-window --port 8123 --key abc --folders C:\few'; Start-Sleep 5
-          $page = Invoke-WebRequest http://127.0.0.1:8123/ -UseBasicParsing; "page: $($page.StatusCode), $($page.Content.Length) letters"
+          mkdir C:\few | Out-Null; "mark of the web: $(Get-Content $c.Source -Stream Zone.Identifier -ErrorAction SilentlyContinue)"; DownloadMoreSSD --no-window --port 8123 --key abc --folders C:\few; Start-Sleep 5; "running: $((Get-Process DownloadMoreSSD).Path)"
+          $page = Invoke-WebRequest http://127.0.0.1:8123/ -TimeoutSec 20; "page: $($page.StatusCode), $($page.Content.Length) letters"
           if ($page.Content -notmatch 'Download more SSD') { exit 1 }
           Get-Process DownloadMoreSSD | Stop-Process; Start-Sleep 2
       - run: |
