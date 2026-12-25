@@ -27,7 +27,8 @@ test('the website: the promised number is the number you get, and it can be put 
 });
 
 test('nobody has to wait: pressed while it is still looking, it starts by itself', async () => {
-  const page = await (await edge.newContext()).newPage(); await page.goto(page0); await page.waitForFunction(() => globalThis.more?.state()?.phase === 'look'); await page.click('#go'); assert.equal(await go(page), 'Starts by itself'); await phase(page, 'work'); assert.match(await page.textContent('#sub'), /You can stop at any time/); await page.click('#go'); await phase(page, 'done'); assert.match(await say(page), /You just downloaded/); await page.context().close();
+  const page = await (await edge.newContext()).newPage(); await page.goto(page0); // Pressed and read in one go: on a slow machine the looking is over before the test can ask.
+  const says = await page.waitForFunction(() => { const b = document.getElementById('go'); if (globalThis.more?.state()?.phase !== 'look' || b.disabled) return ''; b.click(); return b.lastElementChild.textContent; }, null, { polling: 20 }); assert.equal(await says.jsonValue(), 'Starts by itself'); await phase(page, 'work'); assert.match(await page.textContent('#sub'), /You can stop at any time/); await page.click('#go'); await phase(page, 'done'); assert.match(await say(page), /You just downloaded/); await page.context().close();
 });
 
 test('the list: works with the keyboard, and what is unticked is left alone', async () => {
