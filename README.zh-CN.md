@@ -8,7 +8,7 @@
 
 ![窗口里画着你的固态硬盘。每个黑色芯片是一个程序，压力机把它们逐个压小，露出的金色触点就是空出来的空间。](demo.gif)
 
-这是在 GitHub 的一台 Windows 11 测试机上的[真实运行](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51785736011)，加速 330 倍：55 分钟腾出 23.8 GB。随后停止，当时还有 16 GB 可以腾出。
+这是在 GitHub 的一台 Windows 11 测试机上的[真实运行](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51785736011)，加速 330 倍：55 分钟腾出 23.8 GB。随后停止，当时还有 16 GB 可以腾出。不必等它全部跑完，因为最能省空间的文件最先处理：在开发它的那台笔记本上，11 分钟就腾出了 13.2 GB。
 
 **[下载（Windows 10 / 11）](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)** · **[在网页上试用（虚拟电脑）](https://harshdubey23.github.io/download-more-ssd/)** · **[小游戏：猜猜里面有多少“空气”](https://harshdubey23.github.io/download-more-ssd/#guess)**
 
