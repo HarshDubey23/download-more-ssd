@@ -13,7 +13,7 @@ static class Keep {
   const string Name = "Download More SSD", Place = @"SOFTWARE\DownloadMoreSSD Keep";
   static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Name), Exe = Path.Combine(Home, "DownloadMoreSSD.exe");
   // It is started every day, and after the computer was off, but Again goes home when the last time is less than a week ago. So a missed day does not matter,
-  // and after a power cut in the middle the files are mended at the next start. Everybody may see the task, only an administrator may change or start it.
+  // and after a power cut in the middle the files are mended at the next start of the computer. Everybody may see the task, only an administrator may change or start it.
   const string Who = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)", Task = @"<Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
 <RegistrationInfo><Description>Once a week, squeezes again what updates brought. To turn it off, open Download More SSD.</Description></RegistrationInfo>
 <Triggers><BootTrigger><Delay>PT5M</Delay></BootTrigger><CalendarTrigger><StartBoundary>2026-01-01T12:00:00</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>
@@ -48,8 +48,11 @@ static class Keep {
   }
 
   public static void Again(Engine e, string[] only) {
-    if (only == null) { if (!On || Engine.Cut == null && DateTime.UtcNow.Ticks - Convert.ToInt64(Get("Last") ?? 0L) < 6.5 * TimeSpan.TicksPerDay) return; Set("Last", DateTime.UtcNow.Ticks); }
-    e.Look(null, only ?? Programs); var ids = new HashSet<int>(e.Items.Where(i => i.Save > 5e6 && !i.Streams).Select(i => i.Id)); if (e.Broken > 0 || ids.Count == 0) return; // a broken file is told about when the window is opened
-    e.Work(ids, false); if (only == null) Set("Got", Got + e.Items.Sum(i => i.Got));
+    if (only == null) {
+      if (!On) return; if (Engine.Cut != null) { e.Look(null, Programs); if (Engine.Cut != null) return; } // mend first. What cannot be mended is told about when the window is opened
+      if (DateTime.UtcNow.Ticks - Convert.ToInt64(Get("Last") ?? 0L) < 6.5 * TimeSpan.TicksPerDay) return; }
+    e.Look(null, only ?? Programs); var ids = new HashSet<int>(e.Items.Where(i => i.Save > 5e6 && !i.Streams).Select(i => i.Id)); if (e.Broken > 0) return; if (ids.Count > 0) e.Work(ids, false); if (only != null) return;
+    if (e.Wrong > 0) { Stop(); return; } // a file did not read back the same: something is wrong with this drive, so do not go on without anybody looking
+    Set("Got", Got + e.Items.Sum(i => i.Got)); Set("Last", DateTime.UtcNow.Ticks); // last, so that a run that was cut off is done again at the next start
   }
 }
