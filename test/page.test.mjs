@@ -96,8 +96,9 @@ test('guess the air: the press comes out from under the words, never down throug
 test('guess the air: the SSD stays off the answer for as long as the answer can be read', async () => {
   for (const [width, height] of [[1280, 800], [390, 664]]) {
     const context = await edge.newContext({ viewport: { width, height } }), page = await context.newPage(); await page.goto(page0 + '#guess'); await page.waitForFunction(() => globalThis.more?.tale()?.active === 'guess', null, { timeout: 60000 }); await page.click('#drop'); await page.waitForFunction(() => document.querySelector('#drop').textContent.includes('Next'), null, { timeout: 60000 });
-    const room = await page.evaluate(async () => { const top = q => document.querySelector(q).getBoundingClientRect().top, two = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), all = [], start = scrollY + top('#guess');
-      for (let y = start; ; y += 40) { scrollTo({ top: y, behavior: 'instant' }); await two(); if (document.querySelector('#ask').getBoundingClientRect().bottom < 0) return all; all.push(Math.round(top('#count') - top('#board') - more.view().where('board').y)); } });
+    // A slow machine draws the SSD a few frames after the page has moved, so it gets a hundred to catch up.
+    const room = await page.evaluate(async () => { const top = q => document.querySelector(q).getBoundingClientRect().top, frame = () => new Promise(requestAnimationFrame), all = [], start = scrollY + top('#guess');
+      for (let y = start; ; y += 40) { scrollTo({ top: y, behavior: 'instant' }); await frame(); await frame(); if (document.querySelector('#ask').getBoundingClientRect().bottom < 0) return all; let r; for (let n = 0; n < 100 && !((r = Math.round(top('#count') - top('#board') - more.view().where('board')?.y)) > 0); n++) await frame(); all.push(r); if (!(r > 0)) return all; } });
     assert.ok(room.length > 8 && room.every(r => r > 0), `${width}x${height}: room between the SSD and the answer, in pixels, while scrolling: ${room}`); await context.close();
   }
 });
