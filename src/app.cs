@@ -17,7 +17,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Download More SSD")]
 [assembly: AssemblyProduct("Download More SSD")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)] // never from the folder it was downloaded to
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")] // without it, .NET refuses paths over 260 letters
 
