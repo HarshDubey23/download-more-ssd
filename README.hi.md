@@ -8,7 +8,7 @@
 
 ![विंडो में आपकी SSD बनी है। हर काली चिप एक प्रोग्राम है। स्टील का प्रेस उन्हें एक-एक करके दबाता है और नीचे से सुनहरे पैड निकलते हैं, यानी खाली जगह।](demo.gif)
 
-यह GitHub की एक Windows 11 टेस्ट मशीन पर [असली रन](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51785736011) है, 330 गुना तेज़ करके: 55 मिनट में 23.8 GB वापस मिले। वहीं रोक दिया गया, तब 16 GB और बाकी थे।
+यह GitHub की एक Windows 11 टेस्ट मशीन पर [असली रन](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51785736011) है, 330 गुना तेज़ करके: 55 मिनट में 23.8 GB वापस मिले। वहीं रोक दिया गया, तब 16 GB और बाकी थे। पूरा होने का इंतज़ार ज़रूरी नहीं, क्योंकि जो सबसे ज़्यादा जगह देता है वही पहले दबता है: जिस लैपटॉप पर यह बना, उस पर 11 मिनट में 13.2 GB वापस मिले।
 
 **[डाउनलोड (Windows 10 और 11)](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)** · **[वेबसाइट पर आज़माइए (नकली लैपटॉप पर)](https://harshdubey23.github.io/download-more-ssd/)** · **[गेम: बताइए इसमें कितनी हवा है](https://harshdubey23.github.io/download-more-ssd/#guess)**
 
