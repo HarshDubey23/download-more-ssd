@@ -45,11 +45,11 @@ static class App {
     engine.Look(only); int m = engine.Mended, b = engine.Broken; if (m > 0) note = "The power went out in the middle of an earlier run, or the program was cut off. " + (m == 1 ? "One file could not be read any more. It is" : m + " files could not be read any more. They are") + " whole again.";
     if (b > 0) note = (note + " " + (b == 1 ? "One file is" : b + " files are") + " broken, for example " + engine.BrokenAt + ". " + (admin ? "Please repair or reinstall that program." : "Start this again and say yes to the administrator question to mend it.")).Trim();
     if (admin && only == null && Keep.On) Keep.Renew(self); }
-  static void Work(HashSet<int> ids, bool back, bool every) { engine.Work(ids, back, every); if (engine.Tired) note = "The battery is nearly empty, so this stopped. What is done stays done. Plug in the charger and start again."; if (only != null || !Keep.On) return;
-    if (admin) lock (engine.Items) Keep.Note(engine.Items.Where(i => ids.Contains(i.Id)), back); else if (back) note = "Keep it squeezed is on, so this will be squeezed again. To change that, start this again and say yes to the administrator question."; }
+  static void Work(HashSet<int> ids, bool back, bool every) { engine.Work(ids, back, every); if (engine.Tired) note = "The battery is nearly empty, so this stopped. What is done stays done. Plug in the charger and start again."; if (only != null) return;
+    if (admin) lock (engine.Items) Keep.Note(engine.Items.Where(i => ids.Contains(i.Id)), back); else if (back && Keep.On) note = "Keep it squeezed is on, so this will be squeezed again. To change that, start this again and say yes to the administrator question."; }
   static void Change(bool on) {
-    if (!admin || only != null) return; if (!on) { Keep.Stop(); return; } lock (engine.Items) Keep.Start(self, engine.Items.Where(i => i.Done > 0).SelectMany(i => i.Roots));
-    note = "Once a week, Windows now squeezes again what updates brought to these programs. For that there is a copy of this program in Program Files and a task in the Task Scheduler. Turn it off here, and both are gone."; }
+    if (!admin || only != null) return; if (!on) { Keep.Stop(); return; } Keep.Start(self);
+    note = "Once a week, Windows now squeezes again what updates brought to the programs you squeezed. For that there is a copy of this program in Program Files and a task in the Task Scheduler. Turn it off here, and both are gone."; }
   static void Go(ThreadStart f) { new Thread(f) { IsBackground = true }.Start(); }
   static bool Run(ThreadStart f) { if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return false; note = ""; Go(() => { try { f(); } catch (Exception e) { note = "Something went wrong: " + e.Message; engine.Phase = "ready"; } finally { busy = 0; turn++; } }); return true; }
 
@@ -66,7 +66,7 @@ static class App {
   static string State() {
     // These two first: a list that is older than its round would show what is already gone.
     int round = turn; var phase = engine.Phase; Item[] list; lock (engine.Items) list = engine.Items.ToArray(); long free = 0, total = 0; var c = Path.GetPathRoot(Environment.SystemDirectory); try { var d = new DriveInfo(c); free = d.AvailableFreeSpace; total = d.TotalSize; } catch { }
-    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(new { phase, now = engine.Now, seen = engine.Seen, turn = round, failed = engine.Failed, busy = engine.Busy, left = engine.Left, part = Math.Round(engine.Part, 3), proved = engine.Proved, wrong = engine.Wrong, mended = engine.Mended, broken = engine.Broken, note, admin, keep = admin && only == null ? Keep.On : (bool?)null, kept = Keep.Got, drive = c.Substring(0, 2), free, total, secs = Math.Round(((engine.Phase == "done" ? engine.Ended : DateTime.UtcNow) - engine.Began).TotalSeconds, 1),
+    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(new { phase, now = engine.Now, seen = engine.Seen, turn = round, failed = engine.Failed, busy = engine.Busy, left = engine.Left, part = Math.Round(engine.Part, 3), proved = engine.Proved, wrong = engine.Wrong, mended = engine.Mended, broken = engine.Broken, note, admin, keep = admin && only == null ? Keep.Shown : null, kept = Keep.Got, drive = c.Substring(0, 2), free, total, secs = Math.Round(((engine.Phase == "done" ? engine.Ended : DateTime.UtcNow) - engine.Began).TotalSeconds, 1),
       items = list.Select(i => new { id = i.Id, name = i.Name, kind = i.Kind, size = i.Size, save = i.Save, got = i.Got, worked = i.Worked, done = i.Done, kept = i.Kept, state = i.State, why = i.Why, at = i.Roots[0] }).ToArray() });
   }
 
