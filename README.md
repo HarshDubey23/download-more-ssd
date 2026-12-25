@@ -60,6 +60,17 @@ Your numbers will differ. Office, developer tools and older games shrink a lot. 
 - Files under 64 KB
 - Games that use DirectStorage, because squeezed they would stutter
 
+## Keep it squeezed
+
+Updates bring programs back to their full size. After squeezing, you can turn on **Keep it squeezed**. Once a week Windows then squeezes again what updates brought, without a window.
+
+- It is off until you turn it on, and it needs administrator permission.
+- Only the programs you squeezed. One that you put back is not squeezed again.
+- A file has to be a week old first, so a program that updates every day is not written again every day.
+- It does not start on battery.
+
+For this it puts a copy of the program in `C:\Program Files\Download More SSD`, a list of your programs in the registry (`HKLM\SOFTWARE\DownloadMoreSSD Keep`) and a task called Download More SSD in Windows' Task Scheduler. The task runs as SYSTEM, and only an administrator can change it, the copy or the list. It opens no window and no port. Turning it off removes all three, so turn it off before you delete the program. The code is [src/keep.cs](src/keep.cs), and [test/keep.mjs](test/keep.mjs) tries it with the real task, also against a program that wants to get at it.
+
 ## Undo
 
 Press **Put it all back**. You need the room for it, of course.

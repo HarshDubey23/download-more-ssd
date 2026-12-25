@@ -43,8 +43,8 @@ function tell(next) {
     else if (save > 0) { say(`This SSD has ${gb(save)} you never downloaded`, `Your programs get smaller and keep working. Nothing is deleted.${live && !s.admin ? ' Without administrator permission, some programs are out of reach.' : ''}`); plus.textContent = ''; }
     else { say(done > 0 ? 'This SSD is fully downloaded' : 'There is nothing to download here', done > 0 ? `${gb(done)} are already saved. Come back after your programs have updated.` : 'Everything here is small already. Try adding a folder of your own.'); plus.textContent = done > 0 ? '+' + gb(done) : ''; }
     if (!live && freed) windows ? act('get', 'Get it for Windows') : act('play', 'Guess the air'); else if (!live && save > 0) act('go', 'Try the demo'); else if (freed && more) act('go', `Download ${gb(save)} more`); else if (freed) act('picture', 'Save the picture'); else if (save > 0) act('go', `Download ${gb(save)}`); else act('again', 'Look again');
-    if (one) $('one').textContent = `Try only ${one.name} first`; $('every').textContent = `Read back every file: ${every ? 'on' : 'off'}`; $('every').setAttribute('aria-pressed', every); $('every').title = 'Reads each file in full before and after, instead of 200 of them. It takes longer.';
-    only(...(live ? [...(one ? ['one'] : []), 'choose', ...(save > 0 && (more || !freed) ? ['every'] : []), ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(freed ? more ? ['save'] : ['again'] : [])] : freed ? [...play, 'look', 'save', 'back'] : [...play, 'look', 'choose', 'src']));
+    if (one) $('one').textContent = `Try only ${one.name} first`; $('every').textContent = `Read back every file: ${every ? 'on' : 'off'}`; $('every').setAttribute('aria-pressed', every); $('every').title = 'Reads each file in full before and after, instead of 200 of them. It takes longer.'; $('keep').textContent = `Keep it squeezed: ${s.keep ? 'on' : 'off'}${s.keep && s.kept > 5e7 ? `, ${gb(s.kept)} so far` : ''}`; $('keep').setAttribute('aria-pressed', !!s.keep); $('keep').title = 'Once a week, without a window, squeezes again what updates brought to the programs you squeezed.';
+    only(...(live ? [...(one ? ['one'] : []), 'choose', ...(save > 0 && (more || !freed) ? ['every'] : []), ...(done > 1e9 || got !== 0 && done > 0 ? ['back'] : []), ...(s.keep || s.keep === false && done > 0 ? ['keep'] : []), ...(freed ? more ? ['save'] : ['again'] : [])] : freed ? [...play, 'look', 'save', 'back'] : [...play, 'look', 'choose', 'src']));
     if (armed && was === 'look') { armed = false; if (save > 0) start(picked()); }
   }
   if (!live) { $('demo').hidden = false; $('demo').textContent = save > 0 && s.phase !== 'look' ? `Demo: made-up laptop, ${gb(save)} to win` : 'Demo on a made-up laptop'; }
@@ -64,6 +64,7 @@ const give = text => engine.do(text).then(ok => ok || note('Still busy with the 
 // What earlier runs in this window gave still counts.
 const sound = () => { try { air ??= new AudioContext(); air.resume(); } catch { } }, start = l => { sound(); carry += s.phase === 'done' ? sum(s.items, i => i.got) : 0; if (carry < 0) carry = 0; aim = carry + sum(l, i => i.save); give('go ' + l.map(i => i.id) + (every ? ' all' : '')); };
 $('every').onclick = () => { every = !every; tell(s); };
+$('keep').onclick = () => give('keep ' + (s.keep ? 'off' : 'on'));
 $('one').onclick = () => start([small()]);
 $('go').onclick = () => {
   if (gone) return; if (map.on) return map.act(); if (main === 'arm') { armed = !armed; return tell(s); } if (main === 'stop' || main === 'again') return give(main); if (main === 'picture') return picture(); if (main === 'get' || main === 'play') return $(main === 'get' ? 'get' : 'guess').scrollIntoView(); const l = picked(); if (l.length) start(l);

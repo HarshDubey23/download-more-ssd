@@ -30,6 +30,8 @@ jobs:
       - name: index.html is what the source makes
         run: git diff --exit-code --stat -- index.html
       - run: npm test
+      - name: Keep it squeezed, with the task that Windows runs
+        run: node test/keep.mjs
       - name: Killed half way, drive almost full, drive pulled out
         run: npm run hard
   real:
