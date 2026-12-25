@@ -93,6 +93,15 @@ test('guess the air: the press comes out from under the words, never down throug
   }
 });
 
+test('guess the air: the SSD stays off the answer for as long as the answer can be read', async () => {
+  for (const [width, height] of [[1280, 800], [390, 664]]) {
+    const context = await edge.newContext({ viewport: { width, height } }), page = await context.newPage(); await page.goto(page0 + '#guess'); await page.waitForFunction(() => globalThis.more?.tale()?.active === 'guess', null, { timeout: 60000 }); await page.click('#drop'); await page.waitForFunction(() => document.querySelector('#drop').textContent.includes('Next'), null, { timeout: 60000 });
+    const room = await page.evaluate(async () => { const top = q => document.querySelector(q).getBoundingClientRect().top, two = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), all = [], start = scrollY + top('#guess');
+      for (let y = start; ; y += 40) { scrollTo({ top: y, behavior: 'instant' }); await two(); if (document.querySelector('#ask').getBoundingClientRect().bottom < 0) return all; all.push(Math.round(top('#count') - top('#board') - more.view().where('board').y)); } });
+    assert.ok(room.length > 8 && room.every(r => r > 0), `${width}x${height}: room between the SSD and the answer, in pixels, while scrolling: ${room}`); await context.close();
+  }
+});
+
 // page.click() lets go at once. A person holds the button for a tenth of a second, and by then it has moved.
 test('a slow click counts: one place on the button plays the whole game, and every yellow button works up to its edges', async () => {
   for (const [width, height] of [[1280, 800], [390, 844]]) {

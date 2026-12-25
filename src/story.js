@@ -33,7 +33,7 @@ export function story({ $, view, hero, squeezed, sound }) {
   // Halfway between two sections the stick is halfway between their two boxes. It is tied to the page, so it never lags behind your finger.
   function room() {
     const b = $('board').getBoundingClientRect(), at = scenes.map(s => { const r = s.hold.getBoundingClientRect(); return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height }; }), middle = b.height / 2, centre = at.map(r => r.y + r.h / 2);
-    let i = 0; while (i < at.length - 1 && centre[i + 1] <= middle) i++; const j = Math.min(i + 1, at.length - 1), t = i === j || centre[i] > middle ? 0 : smooth(clamp(((middle - centre[i]) / (centre[j] - centre[i]) - .22) / .56));
+    let i = 0; while (i < at.length - 1 && centre[i + 1] <= middle) i++; const j = Math.min(i + 1, at.length - 1), [from, to] = scenes[i].name === 'guess' ? [.66, .96] : [.22, .78] /* The answer stands under the SSD, which waits until it has been read. */, t = i === j || centre[i] > middle ? 0 : smooth(clamp(((middle - centre[i]) / (centre[j] - centre[i]) - from) / (to - from)));
     const now = scenes[t > .5 ? j : i].name; if (now !== active) { active = now; SETS[now](); } const A = POSES[scenes[i].name] ?? view().home, B = POSES[scenes[j].name] ?? view().home, home = view().home, pose = {}; for (const n in home) pose[n] = mix(A[n] ?? home[n], B[n] ?? home[n], t); view().pose(pose);
     const one = at[i], two = at[j], y = mix(one.y, two.y, t);
     // Where the words stand above the SSD, the press comes out from under them and not down through them.
