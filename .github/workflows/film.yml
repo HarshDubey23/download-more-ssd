@@ -1,0 +1,30 @@
+name: film
+on:
+  push:
+    branches: [try/film]
+permissions:
+  contents: read
+jobs:
+  film:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node test/film.mjs
+        env:
+          MINUTES: 55
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: film-${{ matrix.os }}
+          path: film
