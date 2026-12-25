@@ -17,21 +17,25 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Download More SSD")]
 [assembly: AssemblyProduct("Download More SSD")]
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)] // never from the folder it was downloaded to
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")] // without it, .NET refuses paths over 260 letters
 
 static class App {
-  static readonly Engine engine = new Engine(); static string[] only; static string key, host; static int watching, busy, turn; static bool admin; static volatile bool seenOnce; static string note = ""; static Form top;
+  static readonly Engine engine = new Engine(); static string[] only; static string key, host; static int watching, busy, turn; static bool admin; static volatile bool seenOnce; static string note = ""; static Form top; static byte[] self;
 
   [STAThread] static void Main(string[] args) {
     Func<string, string> opt = n => { int i = Array.IndexOf(args, "--" + n); return i < 0 ? null : i + 1 < args.Length ? args[i + 1] : ""; };
     using (var me = WindowsIdentity.GetCurrent()) admin = new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator);
+    if (admin) self = File.ReadAllBytes(Assembly.GetExecutingAssembly().Location); // now, and not when it is needed: by then another program could have put something else there
     // Programs live where only an administrator may write. If the answer is no, we do what can be done without.
     if (!admin && opt("no-admin") == null) try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, string.Join(" ", args.Select(a => "\"" + a + "\"")) + " --no-admin") { Verb = "runas", UseShellExecute = true }); return; } catch (System.ComponentModel.Win32Exception) { }
     if (Environment.OSVersion.Version.Major < 10 && !File.Exists(Path.Combine(Environment.SystemDirectory, "WofUtil.dll"))) { MessageBox.Show("This needs Windows 10 or 11.", "Download More SSD"); return; }
-    bool first; using (new Mutex(true, "DownloadMoreSSD" + opt("key"), out first)) { if (!first) { MessageBox.Show("It is already open.", "Download More SSD"); return; }
+    // One at a time on the whole computer. If it was started with other rights, Windows does not even let us ask.
+    bool first = false; Mutex one = null; try { one = new Mutex(true, @"Global\DownloadMoreSSD" + opt("key"), out first); } catch (UnauthorizedAccessException) { }
+    using (one) { if (!first) { if (opt("keep") == null) MessageBox.Show("It is already open, or it is squeezing what an update brought. Then try again in a few minutes.", "Download More SSD"); return; }
       var random = new byte[16]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(random); key = opt("key") ?? BitConverter.ToString(random).Replace("-", ""); if (opt("battery") != null) Engine.Pretend = int.Parse(opt("battery")); if (opt("folders") != null) only = opt("folders").Split(';');
+      if (opt("keep") != null) { Keep.Again(engine, only); return; }
       var door = new TcpListener(IPAddress.Loopback, int.Parse(opt("port") ?? "0")); door.Start(); host = "127.0.0.1:" + ((IPEndPoint)door.LocalEndpoint).Port;
       Run(Look); Go(() => { while (true) { TcpClient c; try { c = door.AcceptTcpClient(); } catch (SocketException) { Thread.Sleep(50); continue; } Go(() => { try { using (c) Answer(c); } catch { } }); } });
       if (opt("no-window") == null) Show("http://" + host + "/#" + key); Go(Leave);
@@ -39,8 +43,13 @@ static class App {
 
   static void Look() {
     engine.Look(only); int m = engine.Mended, b = engine.Broken; if (m > 0) note = "The power went out in the middle of an earlier run, or the program was cut off. " + (m == 1 ? "One file could not be read any more. It is" : m + " files could not be read any more. They are") + " whole again.";
-    if (b > 0) note = (note + " " + (b == 1 ? "One file is" : b + " files are") + " broken, for example " + engine.BrokenAt + ". " + (admin ? "Please repair or reinstall that program." : "Start this again and say yes to the administrator question to mend it.")).Trim(); }
-  static void Work(HashSet<int> ids, bool back, bool every) { engine.Work(ids, back, every); if (engine.Tired) note = "The battery is nearly empty, so this stopped. What is done stays done. Plug in the charger and start again."; }
+    if (b > 0) note = (note + " " + (b == 1 ? "One file is" : b + " files are") + " broken, for example " + engine.BrokenAt + ". " + (admin ? "Please repair or reinstall that program." : "Start this again and say yes to the administrator question to mend it.")).Trim();
+    if (admin && only == null && Keep.On) Keep.Renew(self); }
+  static void Work(HashSet<int> ids, bool back, bool every) { engine.Work(ids, back, every); if (engine.Tired) note = "The battery is nearly empty, so this stopped. What is done stays done. Plug in the charger and start again."; if (only != null) return;
+    if (admin) lock (engine.Items) Keep.Note(engine.Items.Where(i => ids.Contains(i.Id)), back); else if (back && Keep.On) note = "Keep it squeezed is on, so this will be squeezed again. To change that, start this again and say yes to the administrator question."; }
+  static void Change(bool on) {
+    if (!admin || only != null) return; if (!on) { Keep.Stop(); return; } Keep.Start(self);
+    note = "Once a week, Windows now squeezes again what updates brought to the programs you squeezed. For that there is a copy of this program in Program Files and a task in the Task Scheduler. Turn it off here, and both are gone."; }
   static void Go(ThreadStart f) { new Thread(f) { IsBackground = true }.Start(); }
   static bool Run(ThreadStart f) { if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return false; note = ""; Go(() => { try { f(); } catch (Exception e) { note = "Something went wrong: " + e.Message; engine.Phase = "ready"; } finally { busy = 0; turn++; } }); return true; }
 
@@ -57,7 +66,7 @@ static class App {
   static string State() {
     // These two first: a list that is older than its round would show what is already gone.
     int round = turn; var phase = engine.Phase; Item[] list; lock (engine.Items) list = engine.Items.ToArray(); long free = 0, total = 0; var c = Path.GetPathRoot(Environment.SystemDirectory); try { var d = new DriveInfo(c); free = d.AvailableFreeSpace; total = d.TotalSize; } catch { }
-    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(new { phase, now = engine.Now, seen = engine.Seen, turn = round, failed = engine.Failed, busy = engine.Busy, left = engine.Left, part = Math.Round(engine.Part, 3), proved = engine.Proved, wrong = engine.Wrong, mended = engine.Mended, broken = engine.Broken, note, admin, drive = c.Substring(0, 2), free, total, secs = Math.Round(((engine.Phase == "done" ? engine.Ended : DateTime.UtcNow) - engine.Began).TotalSeconds, 1),
+    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(new { phase, now = engine.Now, seen = engine.Seen, turn = round, failed = engine.Failed, busy = engine.Busy, left = engine.Left, part = Math.Round(engine.Part, 3), proved = engine.Proved, wrong = engine.Wrong, mended = engine.Mended, broken = engine.Broken, note, admin, keep = admin && only == null ? Keep.Shown : null, kept = Keep.Got, drive = c.Substring(0, 2), free, total, secs = Math.Round(((engine.Phase == "done" ? engine.Ended : DateTime.UtcNow) - engine.Began).TotalSeconds, 1),
       items = list.Select(i => new { id = i.Id, name = i.Name, kind = i.Kind, size = i.Size, save = i.Save, got = i.Got, worked = i.Worked, done = i.Done, kept = i.Kept, state = i.State, why = i.Why, at = i.Roots[0] }).ToArray() });
   }
 
@@ -77,7 +86,7 @@ static class App {
       Send(s, "200 OK", "application/json", new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(engine.See(q[0], only == null ? null : only[0], at, Math.Max(0, Math.Min(3650, days)), q[3].Length > 80 ? q[3].Substring(0, 80) : q[3]))); return; }
     if (what[0] != "POST" || what[1] != "/do") { Send(s, "404 Not Found", "text/plain", "no"); return; }
     var say = Encoding.ASCII.GetString(body, 0, got).Split(' '); int id; var ids = new HashSet<int>((say.Length > 1 ? say[1] : "").Split(',').Select(x => int.TryParse(x, out id) ? id : -1)); bool ok = true;
-    switch (say[0]) { case "go": ok = Run(() => Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => Work(ids, true, false)); break; case "again": ok = Run(Look); break; case "stop": engine.Stop = true; break;
+    switch (say[0]) { case "go": ok = Run(() => Work(ids, false, say.Length > 2 && say[2] == "all")); break; case "back": ok = Run(() => Work(ids, true, false)); break; case "again": ok = Run(Look); break; case "keep": ok = Run(() => Change(say.Length > 1 && say[1] == "on")); break; case "stop": engine.Stop = true; break;
       case "open": int line; var p2 = say.Length > 2 && int.TryParse(say[2], out line) ? engine.PathOf(say[1], only == null ? null : only[0], line) : null; ok = p2 != null && !p2.Contains('"'); if (ok) Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + p2 + "\""); break;
       case "add": ok = Run(() => { string p = null; top.Invoke((Action)(() => { top.Show(); top.Activate(); using (var d = new FolderBrowserDialog { Description = "Pick a folder with programs, games or projects", ShowNewFolderButton = false }) if (d.ShowDialog(top) == DialogResult.OK) p = d.SelectedPath; top.Hide(); })); if (p != null) note = engine.AddFolder(p) ?? ""; }); break; default: ok = false; break; }
     Send(s, ok ? "200 OK" : "409 Conflict", "text/plain", ok ? "ok" : "busy");

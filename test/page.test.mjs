@@ -27,7 +27,8 @@ test('the website: the promised number is the number you get, and it can be put 
 });
 
 test('nobody has to wait: pressed while it is still looking, it starts by itself', async () => {
-  const page = await (await edge.newContext()).newPage(); await page.goto(page0); await page.waitForFunction(() => globalThis.more?.state()?.phase === 'look'); await page.click('#go'); assert.equal(await go(page), 'Starts by itself'); await phase(page, 'work'); assert.match(await page.textContent('#sub'), /You can stop at any time/); await page.click('#go'); await phase(page, 'done'); assert.match(await say(page), /You just downloaded/); await page.context().close();
+  const page = await (await edge.newContext()).newPage(); await page.goto(page0); // Pressed and read in one go: on a slow machine the looking is over before the test can ask.
+  const says = await page.waitForFunction(() => { const b = document.getElementById('go'); if (globalThis.more?.state()?.phase !== 'look' || b.disabled) return ''; b.click(); return b.lastElementChild.textContent; }, null, { polling: 20 }); assert.equal(await says.jsonValue(), 'Starts by itself'); await phase(page, 'work'); assert.match(await page.textContent('#sub'), /You can stop at any time/); await page.click('#go'); await phase(page, 'done'); assert.match(await say(page), /You just downloaded/); await page.context().close();
 });
 
 test('the list: works with the keyboard, and what is unticked is left alone', async () => {
@@ -38,7 +39,7 @@ test('the list: works with the keyboard, and what is unticked is left alone', as
 const inside = page => page.evaluate(() => { const d = more.map().see(); return d && { ...d, chips: more.view().chips().map(c => c.id), heat: more.view().heat(), title: document.getElementById('title').textContent, plus: document.getElementById('plus').textContent.replace(/\u00a0/g, ' ') }; }), into = async (page, name) => { await page.evaluate(n => { const m = more.map(); m.pick('m' + m.see().items.find(i => i.name === n).id); }, name); await page.waitForFunction(n => more.map().see()?.name === n, name); };
 test('every README, in every language, has the same links and numbers', () => {
   const root = join(import.meta.dirname, '..'), all = readdirSync(root).filter(f => /^README.*\.md$/.test(f)); assert.equal(all.length, 3);
-  for (const f of all) { const text = readFileSync(join(root, f), 'utf8'); for (const part of ['66,633', '650 MB | 348 MB', '593 MB/s | 548 MB/s', '64 KB', 'compact /u /exe /i /s:"C:\\Program Files\\Some Program"', 'releases/latest/download/DownloadMoreSSD.exe', 'download-more-ssd/#guess', ...all.filter(o => o !== f)]) assert.ok(text.includes(part), `${f}: ${part}`); }
+  for (const f of all) { const text = readFileSync(join(root, f), 'utf8'); for (const part of ['66,633', '650 MB | 348 MB', '593 MB/s | 548 MB/s', '64 KB', 'Keep it squeezed', 'C:\\Program Files\\Download More SSD', 'compact /u /exe /i /s:"C:\\Program Files\\Some Program"', 'releases/latest/download/DownloadMoreSSD.exe', 'download-more-ssd/#guess', ...all.filter(o => o !== f)]) assert.ok(text.includes(part), `${f}: ${part}`); }
 });
 
 test('looking inside: in and out of folders, what is new, and finding by name', async () => {
@@ -155,6 +156,14 @@ test('the real program: squeezes, saves a picture without names, puts back, and 
     await page.click('#look'); await page.waitForFunction(() => more.map().see()); const d = await inside(page); assert.deepEqual(d.items.map(i => i.name).sort(), [...names].sort()); assert.equal(d.files, 18); await into(page, 'नमस्ते'); assert.equal((await inside(page)).items.length, 6); await page.fill('#word', '3.DLL'); await page.waitForFunction(() => more.map().see().hits === 1); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForFunction(() => more.map().see().top);
     app.kill(); await page.waitForFunction(() => /has closed/.test(document.getElementById('say').textContent), null, { timeout: 180000 }); assert.equal(await page.isDisabled('#go'), true);
   } finally { app.kill(); await new Promise(r => setTimeout(r, 300)); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('keep it squeezed: offered after squeezing, only where it can work, and it says whether it is on', async () => {
+  const item = { id: 1, name: 'Studio', kind: 'app', size: 0, save: 0, got: 0, worked: 0, done: 2e9, kept: 2e9, state: '', why: null, at: 'C:\\Studio' }, base = { phase: 'ready', now: '', seen: 900, turn: 1, failed: 0, busy: 0, left: -1, part: 0, proved: 0, wrong: 0, mended: 0, broken: 0, note: '', admin: true, drive: 'C:', free: 9e9, total: 5e11, secs: 3, items: [item] };
+  for (const [more, text, order] of [[{ keep: null }, null], [{ keep: false, kept: 0 }, 'Keep it squeezed: off', 'keep on'], [{ keep: true, kept: 1.2e9 }, 'Keep it squeezed: on, 1.2 GB so far', 'keep off'], [{}, null]]) {
+    const said = [], server = createServer((q, r) => { if (q.url === '/live') return r.write(JSON.stringify({ ...base, ...more }) + '\n'); if (q.url === '/do') { let b = ''; q.on('data', d => b += d).on('end', () => { said.push(b); r.end('ok'); }); return; } r.end(q.url === '/' ? readFileSync(join(import.meta.dirname, '../index.html')) : ''); }); await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const page = await open(`http://127.0.0.1:${server.address().port}/#abcd1234`); await page.waitForSelector('#choose:not([hidden])'); assert.equal(await page.isVisible('#keep'), text !== null); if (text) { assert.equal((await page.textContent('#keep')).replace(/\u00a0/g, ' '), text); assert.equal(await page.getAttribute('#keep', 'aria-pressed'), String(more.keep)); await page.screenshot({ path: join(tmpdir(), `more-ssd-keep-${more.keep}.png`) }); await page.click('#keep'); await page.waitForTimeout(300); assert.deepEqual(said, [order]); }
+    assert.deepEqual(page.bad, []); await page.context().close(); server.closeAllConnections(); server.close(); }
 });
 
 test('after a power cut: it says what was mended, or what could not be, and does not hide it again', async () => {
