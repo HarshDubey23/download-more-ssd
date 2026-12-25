@@ -11,7 +11,8 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const page0 = pathToFileURL(join(import.meta.dirname, '../index.html')).href, exe = join(import.meta.dirname, '../DownloadMoreSSD.exe'); let edge;
-before(async () => { edge = await chromium.launch({ channel: 'msedge' }); const make = edge.newContext.bind(edge); edge.newContext = async o => { const c = await make(o); c.setDefaultTimeout(180000); return c; }; }); // The limits are long because some of GitHub's machines draw 3D without a graphics card. after(() => edge.close());
+// The limits are long because some of GitHub's machines draw 3D without a graphics card.
+before(async () => { edge = await chromium.launch({ channel: 'msedge' }); const make = edge.newContext.bind(edge); edge.newContext = async o => { const c = await make(o); c.setDefaultTimeout(180000); return c; }; }); after(() => edge.close());
 // A test that fails leaves its pages open, and those would slow down all the others.
 afterEach(() => Promise.all(edge.contexts().map(c => c.close())));
 const open = async (url, { w = 1280, h = 800, on = edge, ...more } = {}) => { const page = await (await on.newContext({ viewport: { width: w, height: h }, ...more })).newPage(); page.bad = []; page.asked = []; page.on('console', m => m.type() === 'error' && page.bad.push(m.text())); page.on('pageerror', e => page.bad.push(e.message)); page.on('request', r => page.asked.push(r.url()));
