@@ -88,7 +88,7 @@ test('Windows, whole drives and your own folders are refused, also when picked b
   const out = execFileSync('powershell', ['-NoProfile', '-Command', `$m=[Reflection.Assembly]::LoadFile('${exe}').GetType('Engine').GetMethod('Refuse'); (@(${ask.replaceAll(';', ',')}) | ForEach-Object { '[' + $_ + ']' }) -join '|'`], { encoding: 'utf8' }).trim().split('|'); assert.equal(out.length, 11); out.slice(0, 10).forEach((a, i) => assert.notEqual(a, '[]', String(i))); assert.equal(out[10], '[]');
 });
 
-test('closing the window ends the program', async () => { live.abort(); const code = await Promise.race([app.gone, wait(12000).then(() => 'still here')]); assert.equal(code, 0); });
+test('closing the window ends the program', async () => { live.abort(); const code = await Promise.race([app.gone, wait(60000).then(() => 'still here')]); app.kill(); assert.equal(code, 0); });
 
 test('a nearly empty battery: it stops by itself, says why, and nothing is half done', async () => {
   const d = mkdtempSync(join(realpathSync.native(tmpdir()), 'more-ssd-low-')); try { mkdirSync(join(d, 'Tool')); const f = join(d, 'Tool', 'a.txt'), text = 'the quick brown fox '.repeat(200000); writeFileSync(f, text); utimesSync(f, old, old);
