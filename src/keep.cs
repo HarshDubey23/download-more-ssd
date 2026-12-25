@@ -23,30 +23,33 @@ static class Keep {
 
   static object Get(string n) { using (var k = Registry.LocalMachine.OpenSubKey(Place)) return k == null ? null : k.GetValue(n); }
   static void Set(string n, object v) { using (var k = Registry.LocalMachine.CreateSubKey(Place)) k.SetValue(n, v); }
-  static string[] Programs { get { return Get("Programs") as string[]; } }
-  public static bool On { get { return Programs != null; } }
+  // What was squeezed with this program. That cannot be seen from the files: some programs, such as Chrome and Edge, come with a part of theirs squeezed already.
+  static string[] Programs { get { return Get("Programs") as string[] ?? new string[0]; } }
+  public static bool On { get { return Get("Last") != null; } }
+  public static bool? Shown { get { return On ? true : Programs.Length > 0 ? false : (bool?)null; } } // nothing to keep yet: no switch
   public static long Got { get { return Convert.ToInt64(Get("Got") ?? 0L); } }
   static dynamic Tasks() { dynamic s = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("0f87369f-a4e5-4cfc-bd3e-73e6154572dd"))); s.Connect(); return s.GetFolder("\\"); }
 
-  public static void Start(byte[] self, IEnumerable<string> programs) {
-    var list = programs.ToArray(); try { Directory.CreateDirectory(Home); if (!Here) File.WriteAllBytes(Exe, self); Tasks().RegisterTask(Name, Task.Replace("{0}", Exe), 6, null, null, 5, Who); } catch { Stop(); throw; }
-    if (!On) Set("Last", DateTime.UtcNow.Ticks); Set("Programs", list);
+  public static void Start(byte[] self) {
+    try { Directory.CreateDirectory(Home); if (!Here) File.WriteAllBytes(Exe, self); Tasks().RegisterTask(Name, Task.Replace("{0}", Exe), 6, null, null, 5, Who); } catch { Stop(); throw; }
+    if (!On) Set("Last", DateTime.UtcNow.Ticks);
   }
   static bool Here { get { return Exe.Equals(Assembly.GetExecutingAssembly().Location, StringComparison.OrdinalIgnoreCase); } }
-  // Without its list it does nothing, so that goes first.
+  // Without the time of its last run it does nothing, so that goes first.
   public static void Stop() {
-    Registry.LocalMachine.DeleteSubKey(Place, false); try { Tasks().DeleteTask(Name, 0); } catch (FileNotFoundException) { }
+    if (Programs.Length == 0) Registry.LocalMachine.DeleteSubKey(Place, false); else using (var k = Registry.LocalMachine.OpenSubKey(Place, true)) { k.DeleteValue("Last", false); k.DeleteValue("Got", false); } try { Tasks().DeleteTask(Name, 0); } catch (FileNotFoundException) { }
     if (!Here) try { File.Delete(Exe); Directory.Delete(Home); } catch (IOException) { } // the folder has something of somebody else in it, or is not there
   }
   // A newer program was opened: that one does it from now on.
-  public static void Renew(byte[] self) { Version was = null; try { was = AssemblyName.GetAssemblyName(Exe).Version; } catch { } if (was == null || was < Assembly.GetExecutingAssembly().GetName().Version) Start(self, Programs); }
+  public static void Renew(byte[] self) { Version was = null; try { was = AssemblyName.GetAssemblyName(Exe).Version; } catch { } if (was == null || was < Assembly.GetExecutingAssembly().GetName().Version) Start(self); }
   public static void Note(IEnumerable<Item> items, bool back) {
-    var roots = items.Where(i => back || i.Done > 0).SelectMany(i => i.Roots); var same = StringComparer.OrdinalIgnoreCase; Set("Programs", (back ? Programs.Except(roots, same) : Programs.Union(roots, same)).ToArray());
+    var roots = items.Where(i => back || i.Done > 0).SelectMany(i => i.Roots); var same = StringComparer.OrdinalIgnoreCase; var all = (back ? Programs.Except(roots, same) : Programs.Union(roots, same)).ToArray();
+    if (all.Length > 0 || On) Set("Programs", all); else Registry.LocalMachine.DeleteSubKey(Place, false);
   }
 
   public static void Again(Engine e, string[] only) {
-    var list = only ?? Programs; if (list == null) return; if (only == null) { if (Engine.Cut == null && DateTime.UtcNow.Ticks - Convert.ToInt64(Get("Last") ?? 0L) < 6.5 * TimeSpan.TicksPerDay) return; Set("Last", DateTime.UtcNow.Ticks); }
-    e.Look(null, list); var ids = new HashSet<int>(e.Items.Where(i => i.Save > 5e6 && !i.Streams).Select(i => i.Id)); if (e.Broken > 0 || ids.Count == 0) return; // a broken file is told about when the window is opened
+    if (only == null) { if (!On || Engine.Cut == null && DateTime.UtcNow.Ticks - Convert.ToInt64(Get("Last") ?? 0L) < 6.5 * TimeSpan.TicksPerDay) return; Set("Last", DateTime.UtcNow.Ticks); }
+    e.Look(null, only ?? Programs); var ids = new HashSet<int>(e.Items.Where(i => i.Save > 5e6 && !i.Streams).Select(i => i.Id)); if (e.Broken > 0 || ids.Count == 0) return; // a broken file is told about when the window is opened
     e.Work(ids, false); if (only == null) Set("Got", Got + e.Items.Sum(i => i.Got));
   }
 }
