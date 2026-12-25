@@ -1,37 +1,22 @@
 # Download More SSD
 
+**English** · [简体中文](README.zh-CN.md) · [हिन्दी](README.hi.md)
+
 The "download more RAM" joke, except this one works. One button, and the programs on your Windows PC take less room. They keep running, and no file is deleted.
 
 It comes at the right time: the contract price of a 256 GB SSD is [four times what it was a year ago](https://www.notebookcheck.net/SSD-prices-explode-by-303-in-a-year-as-AI-fuels-NAND-flash-shortage.1433261.0.html).
 
 ![The window is a drawing of your SSD. Each black chip is a program. A steel press squeezes them one by one and uncovers gold pads, which are free space.](demo.gif)
 
-**[Guess the air](https://harshdubey23.github.io/download-more-ssd/#guess)** (a game, any device) · **[Try it on a made-up laptop](https://harshdubey23.github.io/download-more-ssd/)** (sound on) · **[Download for Windows 10 and 11](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)**
+**[Download for Windows 10 and 11](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)** · **[Try it on a made-up laptop](https://harshdubey23.github.io/download-more-ssd/)** (sound on) · **[Guess the air](https://harshdubey23.github.io/download-more-ssd/#guess)** (a game, any device)
+
+| 16 to 17 GB | 0 | 66,633 | Under 1 MB |
+|---|---|---|---|
+| won back from 29 to 30 GB of programs, on three fresh Windows machines full of developer tools | files deleted, and one button puts everything back | files read in full before and after: all the same | one .exe, nothing to install, and nothing is sent to the internet |
 
 On the laptop it was made on, it looked at 1.4 million files and found close to 40 GB in 93 programs. That number is an estimate until you press the button.
 
 What it has really done there so far: Miniconda went from 7.4 to 3.1 GB, Tableau from 1.9 to 0.9 GB, and a run over everything else won 13.2 GB in 11 minutes before it was stopped by hand, with about 22 GB still to go. The drive in that laptop was the slow part. Files were fingerprinted before and after each run (400 the first time, 550 since), and every one of them is unchanged.
-
-## How much of it is air?
-
-Most files take more bytes than they need. Windows can store them tighter and still hand out exactly the same bytes. The difference is air.
-
-| | Takes | Air |
-|---|---|---|
-| 60,000 handwritten digits | 47 MB | 74% |
-| The source code of Linux | 1.6 GB | 72% |
-| Human chromosome 21 | 48 MB | 61% |
-| An empty Electron app | 375 MB | 46% |
-| Everything by Shakespeare | 6 MB | 45% |
-| Google Chrome | 551 MB | 42% |
-| The code that flew Apollo 11 | 4 MB | 41% |
-| Ollama | 2.4 GB | 21% |
-| GPT-2 | 548 MB | 13% |
-| A photo of the Earth (JPEG) | 7 MB | 0% |
-
-**[Guess the air](https://harshdubey23.github.io/download-more-ssd/#guess)** is a game with 61 of these, also on a phone. Everybody gets the same five each day. You guess, and the press shows you. Below it you can [weigh a folder of your own](https://harshdubey23.github.io/download-more-ssd/#own), on any computer, without installing or uploading anything.
-
-Every number is measured on a fresh Windows machine at GitHub with `compact /exe:xpress8k`, a command inside Windows. **Something is missing? Add one line to [air.json](air.json)**, for example `{"name":"Blender","get":"https://…/blender.zip"}`. A machine measures it in your pull request and tells you the numbers to fill in. Air is no verdict: very good things can be full of it.
 
 ## How it works
 
@@ -135,6 +120,27 @@ These numbers are from [this run](https://github.com/HarshDubey23/download-more-
 - NTFS drives only.
 - Tried on one laptop with Windows 11 and on the three machines above. Nobody has tried it on Windows 10 or an old hard disk yet, so reports from those are very welcome.
 - Programs from the Microsoft Store are skipped.
+
+## How much of it is air?
+
+Most files take more bytes than they need. Windows can store them tighter and still hand out exactly the same bytes. The difference is air.
+
+| | Takes | Air |
+|---|---|---|
+| 60,000 handwritten digits | 47 MB | 74% |
+| The source code of Linux | 1.6 GB | 72% |
+| Human chromosome 21 | 48 MB | 61% |
+| An empty Electron app | 375 MB | 46% |
+| Everything by Shakespeare | 6 MB | 45% |
+| Google Chrome | 551 MB | 42% |
+| The code that flew Apollo 11 | 4 MB | 41% |
+| Ollama | 2.4 GB | 21% |
+| GPT-2 | 548 MB | 13% |
+| A photo of the Earth (JPEG) | 7 MB | 0% |
+
+**[Guess the air](https://harshdubey23.github.io/download-more-ssd/#guess)** is a game with 61 of these, also on a phone. Everybody gets the same five each day. You guess, and the press shows you. Below it you can [weigh a folder of your own](https://harshdubey23.github.io/download-more-ssd/#own), on any computer, without installing or uploading anything.
+
+Every number is measured on a fresh Windows machine at GitHub with `compact /exe:xpress8k`, a command inside Windows. **Something is missing? Add one line to [air.json](air.json)**, for example `{"name":"Blender","get":"https://…/blender.zip"}`. A machine measures it in your pull request and tells you the numbers to fill in. Air is no verdict: very good things can be full of it.
 
 ## Working on it
 
