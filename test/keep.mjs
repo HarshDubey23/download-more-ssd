@@ -9,7 +9,8 @@ import { exe, run, wait } from './run.mjs';
 
 if (!process.env.GITHUB_ACTIONS) throw new Error('This is for GitHub Actions only.');
 const shelf = 'C:\\Program Files', home = join(shelf, 'Download More SSD'), copy = join(home, 'DownloadMoreSSD.exe'), key = 'HKLM\\SOFTWARE\\DownloadMoreSSD Keep', mine = join(shelf, 'Keep Test'), other = join(shelf, 'Keep Other'), old = new Date('2024-05-06T07:08:09Z'), words = 'the quick brown fox jumps over the lazy dog '.repeat(250000);
-const ps = c => execFileSync('powershell', ['-NoProfile', '-Command', c], { encoding: 'utf8' }).trim(), reg = n => { const r = spawnSync('reg', ['query', key, '/v', n], { encoding: 'utf8' }); return r.status ? null : r.stdout.trim().split(/ {4}/).at(-1); };
+// PowerShell 7 started this and tells the older one where its own modules are, which that one cannot load.
+const { PSModulePath, ...env } = process.env, ps = c => execFileSync('powershell', ['-NoProfile', '-Command', c], { encoding: 'utf8', env }).trim(), reg = n => { const r = spawnSync('reg', ['query', key, '/v', n], { encoding: 'utf8' }); return r.status ? null : r.stdout.trim().split(/ {4}/).at(-1); };
 const put = (d, n, date = old) => { const p = join(d, n); mkdirSync(d, { recursive: true }); writeFileSync(p, n + words); utimesSync(p, date, date); return p; }, whole = (p, n) => assert.ok(readFileSync(p, 'utf8') === n + words, p + ' is different');
 const takes = p => Number(ps(`$t=Add-Type -PassThru -Name Z -Namespace Q -MemberDefinition '[DllImport("kernel32.dll",CharSet=CharSet.Unicode)] public static extern uint GetCompressedFileSizeW(string n, out uint h);'; $h=[uint32]0; $t::GetCompressedFileSizeW('${p}',[ref]$h)`)), small = p => takes(p) < 6e6;
 const task = async () => { const at = Date.now(); execFileSync('schtasks', ['/run', '/tn', 'Download More SSD']); await wait(1500); while (ps(`(Get-ScheduledTask 'Download More SSD').State`) === 'Running') { assert.ok(Date.now() - at < 300000, 'the task does not end'); await wait(1000); } const r = ps(`(Get-ScheduledTaskInfo 'Download More SSD').LastTaskResult`); assert.equal(r, '0', 'the task ended with ' + r); return Date.now() - at; };
@@ -19,7 +20,7 @@ const first = put(mine, 'first.dll'); put(other, 'first.dll');
 let a = await open(); assert.equal(a.last.keep, false, 'it has to be off until somebody turns it on'); await a.order('go ' + item(a, 'Keep Test').id); assert.ok(small(first));
 await a.order('keep on'); assert.equal(a.last.keep, true, a.last.note); assert.match(a.last.note, /Task Scheduler/); await a.close();
 assert.deepEqual(readFileSync(copy), readFileSync(exe)); assert.match(reg('Programs'), /Keep Test/); assert.doesNotMatch(reg('Programs'), /Keep Other/);
-assert.equal(ps(`(Get-ScheduledTask 'Download More SSD').Principal.UserId`), 'SYSTEM'); console.log('on: the copy, the list and the task are there');
+assert.equal(ps(`(Get-ScheduledTask 'Download More SSD').Principal.UserId`), 'SYSTEM'); console.log('on: the copy, the list and the task are there. The list:', reg('Programs'));
 
 // An update: one file is replaced and one is new, in both programs. One more was written today, and stays as it is until it is a week old.
 const files = d => [put(d, 'first.dll'), put(d, 'second.dll')], here = files(mine), there = files(other), today = put(mine, 'today.dll', new Date());
