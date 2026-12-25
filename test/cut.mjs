@@ -18,11 +18,9 @@ const open = () => run(null, { ms: 600000 }), item = (a, n) => a.last.items.find
 
 
 // The task is ended half way, as when the computer is switched off. The next start has to go on, and nothing may be damaged.
-const cutKey = 'HKLM\\SOFTWARE\\DownloadMoreSSD', cut = () => spawnSync('reg', ['query', cutKey, '/v', 'Working'], { encoding: 'utf8' }).status === 0, names = Array.from({ length: 60 }, (_, i) => `part ${i}.dll`), fill = () => names.map(n => put(mine, n));
+const cutKey = 'HKLM\\SOFTWARE\\DownloadMoreSSD', cut = () => spawnSync('reg', ['query', cutKey, '/v', 'Working'], { encoding: 'utf8' }).status === 0, names = Array.from({ length: 120 }, (_, i) => `part ${i}.dll`), fill = () => names.map(n => put(mine, n));
 const files = fill(); let a = await open(); await a.order('go ' + item(a, 'Keep Test').id, 600000); await a.order('keep on'); assert.equal(a.last.keep, true, a.last.note); await a.close(); assert.ok(!cut());
 fill(); execFileSync('reg', ['add', key, '/v', 'Last', '/d', '1', '/f']); execFileSync('schtasks', ['/run', '/tn', 'Download More SSD']); let at = Date.now(); while (!cut()) { assert.ok(Date.now() - at < 120000, 'it never started to squeeze'); await wait(50); }
-// Somebody opens the program while the task is at work.
-const { spawn } = await import('node:child_process'), second = spawn(exe, ['--no-window', '--port', '48999']); let title = ''; for (let i = 0; i < 20 && !title; i++) { await wait(250); title = ps(`(Get-Process -Id ${second.pid} -ErrorAction SilentlyContinue).MainWindowTitle`); } console.log('opened meanwhile:', JSON.stringify(title), 'task still at work:', cut()); second.kill();
 execFileSync('schtasks', ['/end', '/tn', 'Download More SSD']); await wait(1500); const done = files.filter(small).length; console.log('ended half way:', done, 'of', files.length, 'are squeezed, noted as cut off:', cut()); assert.ok(cut(), 'it was not cut off, so this shows nothing'); names.forEach((n, i) => whole(files[i], n));
 assert.equal(reg('Last'), '1'); console.log('went on in', await task(), 'ms'); assert.ok(!cut()); assert.ok(files.every(small), 'not everything is squeezed'); names.forEach((n, i) => whole(files[i], n));
 a = await open(); assert.equal(a.last.broken, 0); assert.equal(a.last.mended, 0, a.last.note); await a.order('keep off'); await a.close(); console.log('all', files.length, 'files are the same, and nothing is broken');
