@@ -4,9 +4,11 @@
 
 The "download more RAM" joke, except this one works. One button, and the programs on your Windows PC take less room. They keep running, and no file is deleted.
 
-It comes at the right time: the contract price of a 256 GB SSD is [four times what it was a year ago](https://www.notebookcheck.net/SSD-prices-explode-by-303-in-a-year-as-AI-fuels-NAND-flash-shortage.1433261.0.html).
+It comes at the right time: in the third quarter of 2026, the contract price of a 256 GB SSD was [four times what it was a year earlier](https://www.notebookcheck.net/SSD-prices-explode-by-303-in-a-year-as-AI-fuels-NAND-flash-shortage.1433261.0.html).
 
 ![The window is a drawing of your SSD. Each black chip is a program. A steel press squeezes them one by one and uncovers gold pads, which are free space.](demo.gif)
+
+A [real run](https://github.com/HarshDubey23/download-more-ssd/actions/runs/51785736011) on a Windows 11 test machine at GitHub, sped up 330 times: 23.8 GB won back in 55 minutes. It was stopped there, with 16 GB still to go.
 
 **[Download for Windows 10 and 11](https://github.com/HarshDubey23/download-more-ssd/releases/latest/download/DownloadMoreSSD.exe)** · **[Try it on a made-up laptop](https://harshdubey23.github.io/download-more-ssd/)** (sound on) · **[Guess the air](https://harshdubey23.github.io/download-more-ssd/#guess)** (a game, any device)
 
