@@ -4,7 +4,7 @@
 
 The "download more RAM" joke, except this one works. One button, and the programs on your Windows PC take less room. They keep running, and no file is deleted.
 
-It comes at the right time: the contract price of a 256 GB SSD is [four times what it was a year ago](https://www.notebookcheck.net/SSD-prices-explode-by-303-in-a-year-as-AI-fuels-NAND-flash-shortage.1433261.0.html).
+It comes at the right time: in the third quarter of 2026, the contract price of a 256 GB SSD was [four times what it was a year earlier](https://www.notebookcheck.net/SSD-prices-explode-by-303-in-a-year-as-AI-fuels-NAND-flash-shortage.1433261.0.html).
 
 ![The window is a drawing of your SSD. Each black chip is a program. A steel press squeezes them one by one and uncovers gold pads, which are free space.](demo.gif)
 

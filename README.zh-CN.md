@@ -4,7 +4,7 @@
 
 还记得“下载更多内存”那个老笑话吗？这一次是真的。按一个按钮，Windows 电脑上已安装的程序就会占用更少的空间。程序照常运行，不删除任何文件。
 
-现在正是时候：256 GB 固态硬盘的合约价已经是[一年前的四倍](https://www.notebookcheck.net/SSD-prices-explode-by-303-in-a-year-as-AI-fuels-NAND-flash-shortage.1433261.0.html)。
+现在正是时候：2026 年第三季度，256 GB 固态硬盘的合约价是[一年前的四倍](https://www.notebookcheck.net/SSD-prices-explode-by-303-in-a-year-as-AI-fuels-NAND-flash-shortage.1433261.0.html)。
 
 ![窗口里画着你的固态硬盘。每个黑色芯片是一个程序，压力机把它们逐个压小，露出的金色触点就是空出来的空间。](demo.gif)
 
