@@ -28,6 +28,7 @@ static class Keep {
   public static bool On { get { return Get("Last") != null; } }
   public static bool? Shown { get { return On ? true : Programs.Length > 0 ? false : (bool?)null; } } // nothing to keep yet: no switch
   public static long Got { get { return Convert.ToInt64(Get("Got") ?? 0L); } }
+  public static long? Week { get { var w = Get("Week"); return w == null ? (long?)null : Convert.ToInt64(w); } } // what the last run won. Version 1.2.0 did not write it down
   static dynamic Tasks() { dynamic s = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("0f87369f-a4e5-4cfc-bd3e-73e6154572dd"))); s.Connect(); return s.GetFolder("\\"); }
 
   public static void Start(byte[] self) {
@@ -37,7 +38,7 @@ static class Keep {
   static bool Here { get { return Exe.Equals(Assembly.GetExecutingAssembly().Location, StringComparison.OrdinalIgnoreCase); } }
   // Without the time of its last run it does nothing, so that goes first.
   public static void Stop() {
-    if (Programs.Length == 0) Registry.LocalMachine.DeleteSubKey(Place, false); else using (var k = Registry.LocalMachine.OpenSubKey(Place, true)) { k.DeleteValue("Last", false); k.DeleteValue("Got", false); } try { Tasks().DeleteTask(Name, 0); } catch (FileNotFoundException) { }
+    if (Programs.Length == 0) Registry.LocalMachine.DeleteSubKey(Place, false); else using (var k = Registry.LocalMachine.OpenSubKey(Place, true)) { k.DeleteValue("Last", false); k.DeleteValue("Got", false); k.DeleteValue("Week", false); } try { Tasks().DeleteTask(Name, 0); } catch (FileNotFoundException) { }
     if (!Here) try { File.Delete(Exe); Directory.Delete(Home); } catch (IOException) { } // the folder has something of somebody else in it, or is not there
   }
   // A newer program was opened: that one does it from now on.
@@ -53,6 +54,6 @@ static class Keep {
       if (DateTime.UtcNow.Ticks - Convert.ToInt64(Get("Last") ?? 0L) < 6.5 * TimeSpan.TicksPerDay) return; }
     e.Look(null, only ?? Programs); var ids = new HashSet<int>(e.Items.Where(i => i.Save > 5e6 && !i.Streams).Select(i => i.Id)); if (e.Broken > 0) return; if (ids.Count > 0) e.Work(ids, false); if (only != null) return;
     if (e.Wrong > 0) { Stop(); return; } // a file did not read back the same: something is wrong with this drive, so do not go on without anybody looking
-    Set("Got", Got + e.Items.Sum(i => i.Got)); Set("Last", DateTime.UtcNow.Ticks); // last, so that a run that was cut off is done again at the next start
+    var won = e.Items.Sum(i => i.Got); Set("Got", Got + won); Set("Week", won); Set("Last", DateTime.UtcNow.Ticks); // last, so that a run that was cut off is done again at the next start
   }
 }

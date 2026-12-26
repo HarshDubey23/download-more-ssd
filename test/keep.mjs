@@ -26,7 +26,9 @@ assert.equal(ps(`(Get-ScheduledTask 'Download More SSD').Principal.UserId`), 'SY
 const files = d => [put(d, 'first.dll'), put(d, 'second.dll')], here = files(mine), there = files(other), today = put(mine, 'today.dll', new Date());
 await task(); assert.ok(here.every(p => !small(p)), 'it ran again although a week has not passed');
 execFileSync('reg', ['add', key, '/v', 'Last', '/d', '1', '/f']); console.log('squeezed again in', await task(), 'ms');
-assert.ok(here.every(small), 'what the update brought is not squeezed'); here.forEach((p, i) => whole(p, ['first.dll', 'second.dll'][i])); assert.ok(there.every(p => !small(p)), 'it squeezed a program that nobody chose'); assert.ok(!small(today), 'it touched a file from today'); assert.ok(Number(reg('Got')) > 1e7); assert.ok(Number(reg('Last')) > 1);
+assert.ok(here.every(small), 'what the update brought is not squeezed'); here.forEach((p, i) => whole(p, ['first.dll', 'second.dll'][i])); assert.ok(there.every(p => !small(p)), 'it squeezed a program that nobody chose'); assert.ok(!small(today), 'it touched a file from today'); assert.ok(Number(reg('Got')) > 1e7); assert.ok(Number(reg('Last')) > 1); assert.equal(reg('Week'), reg('Got'));
+// A week in which no update came: the last time won nothing, and the total stays.
+const total = reg('Got'); execFileSync('reg', ['add', key, '/v', 'Last', '/d', '1', '/f']); await task(); assert.equal(reg('Week'), '0'); assert.equal(reg('Got'), total);
 
 // An ordinary program, without administrator rights, tries to get its hands on what Windows runs.
 const dir = mkdtempSync(join(tmpdir(), 'keep-')), out = join(dir, 'out.txt'), cmd = join(dir, 'try.cmd');
@@ -37,5 +39,5 @@ const rights = where => ps(`$bad = 'S-1-5-18','S-1-5-32-544','S-1-3-0','S-1-5-80
 execFileSync('icacls', [dir, '/grant', '*S-1-5-32-545:(M)']); assert.match(rights([dir]), /S-1-5-32-545/, 'this check has to see it when others may write'); assert.equal(rights([home, copy, 'HKLM:\\SOFTWARE\\DownloadMoreSSD Keep']), '', 'others may write there');
 
 // The copy is gone, say by a cleaner: opening the program brings it back. What is put back is not squeezed again, and off leaves nothing behind.
-rmSync(copy); a = await open(); assert.ok(existsSync(copy), a.last.note); assert.equal(a.last.keep, true); assert.ok(a.last.kept > 1e7); await a.order('back ' + item(a, 'Keep Test').id); assert.ok(!small(here[0])); assert.doesNotMatch(reg('Programs') ?? '', /Keep Test/); assert.equal(a.last.keep, true);
+rmSync(copy); a = await open(); assert.ok(existsSync(copy), a.last.note); assert.equal(a.last.keep, true); assert.ok(a.last.kept > 1e7); assert.equal(a.last.week, 0); await a.order('back ' + item(a, 'Keep Test').id); assert.ok(!small(here[0])); assert.doesNotMatch(reg('Programs') ?? '', /Keep Test/); assert.equal(a.last.keep, true);
 await a.order('keep off'); assert.equal(a.last.keep, null, a.last.note); await a.close(); assert.ok(!existsSync(home)); assert.notEqual(spawnSync('reg', ['query', key]).status, 0); assert.notEqual(spawnSync('schtasks', ['/query', '/tn', 'Download More SSD']).status, 0); console.log('off: nothing is left'); for (const d of [mine, other]) rmSync(d, { recursive: true });
